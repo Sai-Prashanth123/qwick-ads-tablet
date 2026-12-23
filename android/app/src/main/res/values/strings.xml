@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Qwick Ads</string>
+    <string name="channel">Ads are running</string>
+    <string name="running">Qwick Ads is running</string>
+</resources>

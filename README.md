@@ -1,0 +1,42 @@
+# Qwick Ads tablet app
+
+The screen in the cab. Android, React Native. It plays the ads planned in the control panel (https://admin.qwickads.com), and works without internet once the ads are on the tablet.
+
+## Put it on a tablet
+
+1. Copy the APK to the tablet and open it. Allow the installation when Android asks.
+2. In the panel open **Tablets**, add the tablet, and note the pairing code.
+3. In the app type the tablet's name and the code. Choose a PIN. Allow the four permissions.
+4. If Android says a setting is restricted: Settings, Apps, Qwick Ads, the three dots at the top, **Allow restricted settings**. Then try again.
+5. Some makers (Xiaomi, Oppo, Vivo, Realme) have an extra **Autostart** switch on the app's page in the settings. Turn it on.
+6. Restart the tablet once from its power menu and see the ads come up by themselves. Do not skip this: Android saves the permission "Open by itself" late, and a tablet that loses power soon after the setup can forget it.
+
+**Settings on the tablet:** hold the top left corner for two seconds and type the PIN.
+
+## What it does
+
+- Checks in with the panel every few minutes and as soon as the internet is back: battery, position, network, plays.
+- Downloads each video once and plays it from the tablet. A broken download carries on where it stopped.
+- Deletes ads that were deleted, paused or finished in the panel, and takes them off the screen at once.
+- Takes turns between campaigns, so each gets the same number of turns.
+- Counts a play only when the ad reaches its end. Plays without internet are kept and sent later, and never counted twice.
+- Starts with the tablet, and comes back by itself about two minutes after someone leaves it.
+
+Links must open a video file (MP4 works best). A YouTube page or a sharing page is not a video file.
+
+## Build
+
+Needs Node, JDK 17 and the Android SDK (`android/local.properties`: `sdk.dir=...`).
+
+```
+npm install
+npm run types && npm test
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+```
+
+The signing key is **not** in this repository. It is in `../qwick-ads-keys`. Without it no update can be installed over the app already on the tablets.
+For an update raise `versionCode` and `versionName` in `android/app/build.gradle`.
+
+## Code
+
+`src/core` is the logic, without any Android or screen code, and has the tests. `src/ui` is the screens. `android/.../KeepAliveService.kt` keeps it running, `QwickModule.kt` does downloads, files and permissions.

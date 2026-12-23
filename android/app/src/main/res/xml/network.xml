@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An advertiser's video may be on a plain http address. The panel itself is only ever reached over https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false"><domain includeSubdomains="true">qwickads.com</domain></domain-config>
+</network-security-config>

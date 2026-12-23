@@ -1,0 +1,36 @@
+import { TurboModuleRegistry, type CodegenTypes, type TurboModule } from "react-native";
+
+export type Reply = { status: number; body: string };
+export type Info = {
+  battery: number; charging: boolean; network: string; online: boolean;
+  /** 0 when there is no position yet. */
+  lat: number; lng: number; locationAt: number; freeBytes: number;
+};
+export type Access = { location: boolean; overlay: boolean; battery: boolean; notifications: boolean };
+/** tick: every 30 seconds, also in the background. online: the internet is back. progress: name + share downloaded, 0 to 1. */
+export type Signal = { type: string; name: string; value: number };
+
+export interface Spec extends TurboModule {
+  readonly getConstants: () => { apiUrl: string; appVersion: string; model: string; androidVersion: string };
+  readonly onSignal: CodegenTypes.EventEmitter<Signal>;
+  info(): Promise<Info>;
+  uuid(): string;
+  /** POSTs JSON. Rejects only when no answer came. */
+  post(url: string, body: string, key: string): Promise<Reply>;
+  /** Small private files, written as a whole or not at all. An unknown name reads as an empty string. */
+  read(name: string): Promise<string>;
+  write(name: string, text: string): Promise<void>;
+  /** Finished videos on this tablet. */
+  videos(): Promise<Array<string>>;
+  videoUri(name: string): string;
+  /** Downloads a video, carrying on where it stopped. Rejects with a code: OFFLINE, NOT_VIDEO, NO_SPACE, HTTP. */
+  download(url: string, name: string): Promise<void>;
+  removeVideo(name: string): Promise<void>;
+  access(): Promise<Access>;
+  askAccess(what: string): Promise<void>;
+  /** On: start with the tablet, and come back to the ads by itself. */
+  setAlwaysOn(on: boolean): void;
+  /** Leaves the app and stays away for this long. */
+  leaveFor(minutes: number): void;
+}
+export default TurboModuleRegistry.getEnforcing<Spec>("Qwick");

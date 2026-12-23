@@ -1,0 +1,143 @@
+package com.qwickads.tablet
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.facebook.react.ReactApplication
+
+/**
+ * Keeps the app alive, gives it a tick every 30 seconds, follows the position, and brings the ads back.
+ */
+class KeepAliveService : Service() {
+  private val main = Handler(Looper.getMainLooper())
+  private var awaySince = 0L
+  private var following = false
+
+  private val tick = object : Runnable {
+    override fun run() {
+      main.postDelayed(this, 30_000)
+      try {
+        // After a restart by the system there is no screen yet: the app still has to run to stay in step.
+        (application as ReactApplication).reactHost?.start()
+        QwickModule.signal("tick")
+        follow()
+        comeBack()
+      } catch (e: Exception) { Log.w(AlwaysOn.TAG, "Tick failed", e) }
+    }
+  }
+  private val screen = object : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) { main.postDelayed({ AlwaysOn.show(this@KeepAliveService) }, 1500) }
+  }
+  private val internet = object : ConnectivityManager.NetworkCallback() {
+    override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) {
+      val ok = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+      if (ok && !online) QwickModule.signal("online")
+      online = ok
+    }
+    override fun onLost(n: Network) { online = false }
+  }
+  private val places = object : LocationListener {
+    override fun onLocationChanged(l: Location) {
+      val old = lastPlace
+      // A rough position from the network must not replace a fresh exact one.
+      if (old == null || l.time - old.time > 180_000 || l.accuracy <= old.accuracy * 1.5f) lastPlace = l
+    }
+    override fun onProviderEnabled(p: String) {}
+    override fun onProviderDisabled(p: String) {}
+    @Deprecated("Needed on Android 9 and older") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+  }
+
+  override fun onBind(i: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    foreground()
+    ContextCompat.registerReceiver(this, screen, IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_POWER_CONNECTED) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    getSystemService(ConnectivityManager::class.java).registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), internet)
+    main.post(tick)
+  }
+
+  override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int { foreground(); return START_STICKY }
+
+  override fun onDestroy() {
+    main.removeCallbacksAndMessages(null)
+    unregisterReceiver(screen)
+    getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(internet)
+    getSystemService(LocationManager::class.java).removeUpdates(places)
+    super.onDestroy()
+  }
+
+  private fun foreground() {
+    val nm = getSystemService(NotificationManager::class.java)
+    val b = if (Build.VERSION.SDK_INT >= 26) {
+      nm.createNotificationChannel(NotificationChannel("ads", getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
+      Notification.Builder(this, "ads")
+    } else { @Suppress("DEPRECATION") Notification.Builder(this) }
+    val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    val n = b.setSmallIcon(R.drawable.ic_notification).setContentTitle(getString(R.string.running)).setContentIntent(open).setOngoing(true).build()
+    try {
+      when {
+        // Position in the background is allowed when this starts while the app is on the screen.
+        Build.VERSION.SDK_INT >= 34 && located() && AlwaysOn.showing -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        Build.VERSION.SDK_INT >= 34 -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        Build.VERSION.SDK_INT >= 29 && located() -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        else -> startForeground(1, n)
+      }
+    } catch (e: Exception) { Log.w(AlwaysOn.TAG, "Could not stay in the foreground", e) }
+    follow()
+  }
+
+  private fun located() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+  @SuppressLint("MissingPermission")
+  private fun follow() {
+    if (following || !located()) return
+    val lm = getSystemService(LocationManager::class.java)
+    for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) try {
+      if (p !in lm.allProviders) continue
+      lm.getLastKnownLocation(p)?.let { if (lastPlace == null || it.time > lastPlace!!.time) lastPlace = it }
+      lm.requestLocationUpdates(p, 60_000, 0f, places, Looper.getMainLooper())
+      following = true
+    } catch (e: Exception) { Log.w(AlwaysOn.TAG, "No position from $p", e) }
+  }
+
+  /** Two minutes away is enough for a quick look at the settings. */
+  private fun comeBack() {
+    if (AlwaysOn.showing || AlwaysOn.paused(this)) { awaySince = 0; return }
+    if (awaySince == 0L) awaySince = SystemClock.elapsedRealtime()
+    else if (SystemClock.elapsedRealtime() - awaySince >= 90_000) AlwaysOn.show(this)
+  }
+
+  companion object {
+    @Volatile var lastPlace: Location? = null
+    @Volatile var online = false
+    fun start(c: Context) {
+      try { ContextCompat.startForegroundService(c, Intent(c, KeepAliveService::class.java)) } catch (e: Exception) { Log.w(AlwaysOn.TAG, "The service could not start", e) }
+    }
+  }
+}

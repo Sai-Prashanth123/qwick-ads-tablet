@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Video, { ViewType } from "react-native-video";
+import { layout } from "../core/fit";
+import type { Ad } from "../core/types";
+import { engine, useEngine } from "../engine";
+import Native from "../native/NativeQwick";
+import { Qr } from "./Qr";
+import { C, Logo, s, T, useSize } from "./theme";
+
+/** An ad that stands still this long is skipped. */
+const STUCK = 12_000;
+/** The next ad is opened this many seconds before the current one ends, so no black gap shows between them. */
+const AHEAD = 2.5;
+
+/** cold: opening it ahead of time did not work, so it is opened when its turn comes. */
+type Turn = { n: number; ad: Ad; cold?: boolean };
+let turns = 0;
+const take = (): Turn | null => { const ad = engine.next(); return ad && { n: ++turns, ad }; };
+
+export function Player() {
+  const view = useEngine();
+  const [{ now, next }, setPair] = useState<{ now: Turn | null; next: Turn | null }>(() => ({ now: take(), next: null }));
+  const moved = useRef(Date.now()), done = useRef(0);
+  // Every message names its turn, so a late one from the last ad cannot end this one.
+  const go = useCallback((from: number) => setPair((p) => {
+    if ((p.now?.n ?? 0) !== from) return p;
+    moved.current = Date.now();
+    return { now: p.next && engine.allowed(p.next.ad) ? { ...p.next, cold: false } : take(), next: null };
+  }), []);
+  const once = (t: Turn, f: () => void) => { if (done.current !== t.n) { done.current = t.n; f(); go(t.n); } };
+  const prepare = (from: number) => setPair((p) => p.now?.n === from && !p.next ? { ...p, next: take() } : p);
+
+  // Deleted, paused or finished in the panel: it leaves the screen at once. And the first ready ad starts at once.
+  useEffect(() => {
+    if (now ? !engine.allowed(now.ad) : view.campaigns.length) go(now?.n ?? 0);
+    else if (next && !engine.allowed(next.ad)) setPair((p) => ({ ...p, next: null }));
+  }, [view, now, next, go]);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (AppState.currentState !== "active") { moved.current = Date.now(); return; }
+      if (!now || !engine.allowed(now.ad)) go(now?.n ?? 0);
+      else if (Date.now() - moved.current > STUCK) once(now, () => { void engine.broken(now.ad); });
+    }, 2000);
+    return () => clearInterval(t);
+  });
+
+  if (!now) return <Idle />;
+  return (
+    <View style={s.fill}>
+      {[now, next].map((t) => t && !t.cold && (
+        <Screen key={t.n} ad={t.ad} on={t === now} onMove={(left) => { if (t !== now) return; moved.current = Date.now(); if (left < AHEAD) prepare(t.n); }}
+          onEnd={() => { if (t === now) once(t, () => { void engine.played(t.ad); }); }}
+          onError={() => { if (t === now) once(t, () => { void engine.broken(t.ad); }); else setPair((p) => p.next?.n === t.n ? { ...p, next: { n: ++turns, ad: t.ad, cold: true } } : p); }} />
+      ))}
+    </View>
+  );
+}
+
+/** One ad with its code. While it is not its turn it waits behind the other one, on its first picture. */
+function Screen({ ad, on, onMove, onEnd, onError }: { ad: Ad; on: boolean; onMove: (secondsLeft: number) => void; onEnd: () => void; onError: () => void }) {
+  const { width, height } = useSize(), safe = useSafeAreaInsets(), [ratio, setRatio] = useState(0);
+  const { video: v, fill, qr } = layout(width, height, ratio, !!ad.scanUrl, safe);
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.canvas, opacity: on ? 1 : 0, zIndex: on ? 1 : 0 }]}>
+      <Video source={{ uri: Native.videoUri(ad.videoId) }} style={{ position: "absolute", left: v.x, top: v.y, width: v.w, height: v.h }} resizeMode={fill ? "cover" : "contain"} viewType={ViewType.TEXTURE}
+        paused={!on} controls={false} preventsDisplaySleepDuringVideoPlayback playInBackground={false}
+        onLoad={(e) => { const { width: a, height: b } = e.naturalSize; if (a > 0 && b > 0) setRatio(a / b); onMove(e.duration || Infinity); }}
+        onProgress={(e) => onMove(e.seekableDuration > 0 ? e.seekableDuration - e.currentTime : Infinity)} onEnd={onEnd} onError={onError} />
+      {qr && ratio > 0 && ad.scanUrl ? (
+        <View style={[p.card, { left: qr.x, top: qr.y, width: qr.w, height: qr.h, borderRadius: qr.size * 0.09, paddingTop: qr.size * 0.08 }]}>
+          <Qr link={ad.scanUrl} size={qr.size} />
+          <View style={s.grow} /><T weight="semi" color="#0b1622" numberOfLines={1} style={{ fontSize: qr.size * 0.098, lineHeight: qr.size * 0.15 }}>Scan to know more</T><View style={s.grow} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** What passengers see when there is no ad to show: the time, and who is behind the screen. */
+function Idle() {
+  const view = useEngine(), { pad, k, wide, edge } = useSize(), [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+  const all = Object.values(view.videos), left = all.filter((v) => v.state === "downloading" || v.state === "waiting").length, share = all.find((v) => v.state === "downloading")?.share ?? 0;
+  const note = left ? `Getting the ads ready: ${all.length - left + 1} of ${all.length}${share ? `, ${Math.round(share * 100)}%` : ""}` : !view.campaigns.length ? (view.lastSyncAt || !view.problem ? "No ads are planned for this cab right now" : view.problem) : all.some((v) => v.state === "failed") ? "An ad could not be loaded. Trying again soon." : "No ads are planned for this cab right now";
+  const h = now.getHours() % 12 || 12, m = String(now.getMinutes()).padStart(2, "0");
+  return (
+    <View style={[s.fill, edge(pad * 1.4), { justifyContent: "space-between" }]}>
+      <View style={s.inline}><Logo height={42 * k} /><T kind="head" style={{ fontSize: 24 * k, lineHeight: 30 * k, marginLeft: 4 }}>Qwick Ads</T></View>
+      <View style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "flex-end" : "flex-start", gap: 20 }}>
+        <View style={wide ? s.grow : undefined}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 12 }}><T kind="display">{h}:{m}</T><T kind="title" color={C.ink2}>{now.getHours() < 12 ? "am" : "pm"}</T></View>
+          <T kind="head" color={C.ink2} weight="medium">{DAYS[now.getDay()]}, {now.getDate()} {MONTHS[now.getMonth()]}</T>
+        </View>
+        <T color={C.ink3} style={{ textAlign: wide ? "right" : "left", maxWidth: 360 * k }}>{note}</T>
+      </View>
+    </View>
+  );
+}
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const p = StyleSheet.create({ card: { position: "absolute", backgroundColor: "#fff", alignItems: "center" } });
