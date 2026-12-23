@@ -1,5 +1,8 @@
 import type { Ad, Campaign } from "./types";
 
+/** The link inside an ad's QR code. It names the ad and the tablet, so the panel can say which ad was scanned and in which cab. */
+export const adLink = (ad: Ad, tablet: string | null) => ad.scanUrl && `${ad.scanUrl}?a=${ad.videoId}${tablet ? `&t=${encodeURIComponent(tablet)}` : ""}`;
+
 /**
  * Takes turns between campaigns, and inside a campaign between its ads, so every business gets
  * the same number of turns however many ads it has. Ads that cannot play right now are passed over.

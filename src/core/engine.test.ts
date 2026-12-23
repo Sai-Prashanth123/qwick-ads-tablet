@@ -1,5 +1,5 @@
 import { Engine, PROBLEMS } from "./engine";
-import { Rotation } from "./rotation";
+import { adLink, Rotation } from "./rotation";
 import type { Ad, Campaign, Device, Play } from "./types";
 
 const camp = (id: string, videos: string[], more: Partial<Campaign> = {}): Campaign =>
@@ -202,4 +202,10 @@ test("remembers the pin and setup, and a damaged file starts clean", async () =>
   expect((await x.open()).view).toMatchObject({ pin: "4821", setUp: true, tabletId: "cab-1" });
   x.w.files.set("state", "{broken"); x.w.files.set("plays", "null");
   expect((await x.open()).view).toMatchObject({ loaded: true, tabletId: null });
+});
+
+test("the QR code names the ad and the tablet that shows it", () => {
+  const ad = { campaignId: "c", name: "c", videoId: "v0123abcd", scanUrl: "https://p.in/q/c" };
+  expect(adLink(ad, "hyd-cab-042")).toBe("https://p.in/q/c?a=v0123abcd&t=hyd-cab-042");
+  expect(adLink({ ...ad, scanUrl: null }, "x")).toBeNull();
 });

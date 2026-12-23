@@ -1,6 +1,6 @@
 # Qwick Ads tablet app
 
-The screen in the cab. Android, React Native. It plays the ads planned in the control panel (https://admin.qwickads.com), and works without internet once the ads are on the tablet.
+The screen in the cab, for Android tablets and phones, and iPhone and iPad. React Native. It plays the ads planned in the control panel (https://admin.qwickads.com), and works without internet once the ads are on the tablet.
 
 ## Put it on a tablet
 
@@ -22,6 +22,12 @@ The screen in the cab. Android, React Native. It plays the ads planned in the co
 - Counts a play only when the ad reaches its end. Plays without internet are kept and sent later, and never counted twice.
 - Starts with the tablet, and comes back by itself about two minutes after someone leaves it.
 
+- Shows the whole ad on any screen, upright or on its side, and opens the next one early so there is no gap.
+- Gives each ad its own QR code, placed beside or below the video when there is room. The panel shows which ad and which cab was scanned.
+- Opens the whole control panel inside the app (Settings, or "Control panel" on the first screen), with the admin's own login.
+
+A change in the panel reaches the tablets within about two minutes. **Sync now** in the settings does it at once.
+
 Links must open a video file (MP4 works best). A YouTube page or a sharing page is not a video file.
 
 ## Build
@@ -36,6 +42,10 @@ cd android && ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,a
 
 The signing key is **not** in this repository. It is in `../qwick-ads-keys`. Without it no update can be installed over the app already on the tablets.
 For an update raise `versionCode` and `versionName` in `android/app/build.gradle`.
+
+## iPhone and iPad
+
+`ios/` builds and starts on the simulators (`gh workflow run check.yml`). A real device needs an Apple Developer account. Apple does not let an app start with the device or come back by itself: use Guided Access. Video links must start with https there.
 
 ## Code
 

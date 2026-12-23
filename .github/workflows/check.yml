@@ -33,3 +33,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: shots }
+      - name: Build for a real iPhone and iPad, not signed
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/QwickAds.xcworkspace -scheme QwickAds -configuration Release -sdk iphoneos -derivedDataPath ios/device CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p ipa/Payload && cp -R ios/device/Build/Products/Release-iphoneos/QwickAds.app ipa/Payload/
+          P=ipa/Payload/QwickAds.app
+          test -s "$P/main.jsbundle"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :QwickApiUrl' "$P/Info.plist")" = "https://admin.qwickads.com"
+          lipo -info "$P/QwickAds"
+          cd ipa && zip -qry Qwick-Ads-2.0.0-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: iphone-app, path: ipa/*.ipa }
