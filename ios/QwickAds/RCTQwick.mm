@@ -27,7 +27,8 @@
   NSURL *_state, *_ads;
   nw_path_monitor_t _monitor;
   CLLocationManager *_places;
-  CLLocation *_place;
+  CLLocation *_place, *_told;
+  NSDate *_toldAt;
   NSTimer *_tick;
   RCTPromiseResolveBlock _asked;
   NSString *_network;
@@ -116,6 +117,7 @@
       @"charging" : @(d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull),
       @"network" : self->_network, @"online" : @(self->_online),
       @"lat" : @(l ? l.coordinate.latitude : 0), @"lng" : @(l ? l.coordinate.longitude : 0), @"locationAt" : @(l ? floor(l.timestamp.timeIntervalSince1970 * 1000) : 0),
+      @"accuracy" : @(l ? l.horizontalAccuracy : 0), @"locationState" : [self placeState],
       @"freeBytes" : free ?: @0,
     });
   });
@@ -271,21 +273,26 @@ static BOOL safe(NSString *n) { return [n rangeOfString:@"^[A-Za-z0-9_-]{1,64}$"
 
 #pragma mark - Permissions
 
+static BOOL precise(CLLocationManager *m) { return m.accuracyAuthorization == CLAccuracyAuthorizationFullAccuracy; }
 static BOOL located(CLLocationManager *m) { return m.authorizationStatus == kCLAuthorizationStatusAuthorizedWhenInUse || m.authorizationStatus == kCLAuthorizationStatusAuthorizedAlways; }
 
+- (NSString *)placeState { return !_places || !located(_places) ? @"denied" : !precise(_places) ? @"rough" : _place ? @"ok" : @"searching"; }
 - (void)locationManagerDidChangeAuthorization:(CLLocationManager *)m {
   if (located(m)) [m startUpdatingLocation];
   if (_asked && m.authorizationStatus != kCLAuthorizationStatusNotDetermined) { _asked(nil); _asked = nil; }
 }
 - (void)locationManager:(CLLocationManager *)m didUpdateLocations:(NSArray<CLLocation *> *)all {
   CLLocation *l = all.lastObject;
-  if (l.horizontalAccuracy >= 0) _place = l;
+  if (l.horizontalAccuracy < 0) return;
+  _place = l;
+  // The panel hears at once about the first position, and at most once a minute about a real move.
+  if (!_told || (-_toldAt.timeIntervalSinceNow > 60 && ([l distanceFromLocation:_told] > 250 || l.horizontalAccuracy < _told.horizontalAccuracy / 3))) { _told = l; _toldAt = [NSDate date]; [self signal:@"place" name:@"" value:0]; }
 }
 - (void)locationManager:(CLLocationManager *)m didFailWithError:(NSError *)e { /* it keeps trying by itself */ }
 
 - (void)access:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   // Apple has no switches for the other three.
-  dispatch_async(dispatch_get_main_queue(), ^{ resolve(@{ @"location" : @(self->_places && located(self->_places)), @"overlay" : @YES, @"battery" : @YES, @"notifications" : @YES, @"home" : @YES, @"full" : @NO }); });
+  dispatch_async(dispatch_get_main_queue(), ^{ resolve(@{ @"location" : @(self->_places && located(self->_places) && precise(self->_places)), @"locationState" : [self placeState], @"overlay" : @YES, @"battery" : @YES, @"notifications" : @YES, @"home" : @YES, @"full" : @NO }); });
 }
 - (void)askAccess:(NSString *)what resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   dispatch_async(dispatch_get_main_queue(), ^{

@@ -21,16 +21,22 @@ export function useAccess(): [Access | null, () => void] {
   useEffect(() => { look(); const x = AppState.addEventListener("change", look), t = setInterval(look, 2000); return () => { x.remove(); clearInterval(t); }; }, [look]);
   return [a, look];
 }
+/** Location has more than on and off, and each needs something else from the person. */
+const PLACE: Record<string, [string, string]> = {
+  off: ["Turn on", "Location is switched off on this tablet. Turn it on, then come back here."],
+  rough: ["Allow", "Only an approximate location is allowed. Choose Precise, or the cab shows in the wrong place."],
+};
 export function AccessList({ access, look }: { access: Access | null; look: () => void }) {
   const { k } = useSize();
-  return <>{STEPS.map(([key, Icon, name, why], i) => (
+  const place = access ? PLACE[access.locationState] : undefined;
+  return <>{STEPS.map(([key, Icon, name, why], i) => { const todo = key === "location" ? place : undefined; return (
     <View key={key} style={[s.inline, { paddingVertical: 14 * k, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }]}>
       <Icon size={22 * k} color={C.ink2} strokeWidth={1.8} />
-      <View style={s.grow}><T weight="semi">{name}</T><T kind="small" color={C.ink3}>{why}</T></View>
+      <View style={s.grow}><T weight="semi">{name}</T><T kind="small" color={todo ? C.warn : C.ink3}>{todo?.[1] ?? why}</T></View>
       {access?.[key] ? <View style={[s.inline, { gap: 6 }]}><Check size={20 * k} color={C.good} strokeWidth={2.2} /><T color={C.good} weight="medium">On</T></View>
-        : <Button label="Allow" onPress={() => { Native.askAccess(key).then(look, look); }} style={{ height: 44 * k }} />}
+        : <Button label={todo?.[0] ?? "Allow"} onPress={() => { Native.askAccess(key).then(look, look); }} style={{ height: 44 * k }} />}
     </View>
-  ))}</>;
+  ); })}</>;
 }
 export function AllowAccess() {
   const [access, look] = useAccess(), all = !!access && STEPS.every(([k]) => access[k]);

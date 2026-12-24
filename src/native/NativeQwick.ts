@@ -5,9 +5,13 @@ export type Info = {
   battery: number; charging: boolean; network: string; online: boolean;
   /** 0 when there is no position yet. */
   lat: number; lng: number; locationAt: number; freeBytes: number;
+  /** Within how many metres the position is right. 0 when the tablet does not say. */
+  accuracy: number;
+  /** denied, off, rough, searching or ok. */
+  locationState: string;
 };
-export type Access = { location: boolean; overlay: boolean; battery: boolean; notifications: boolean; /** The Home button leads to the ads. */ home: boolean; /** Android itself keeps people in the app. */ full: boolean };
-/** tick: every 10 seconds, also in the background. online: the internet is back. progress: name + share downloaded, 0 to 1. */
+export type Access = { /** Allowed, exact and switched on. */ location: boolean; locationState: string; overlay: boolean; battery: boolean; notifications: boolean; /** The Home button leads to the ads. */ home: boolean; /** Android itself keeps people in the app. */ full: boolean };
+/** tick: every 10 seconds, also in the background. online: the internet is back. place: the first position, a real move, or a new reason why there is none. progress: name + share downloaded, 0 to 1. */
 export type Signal = { type: string; name: string; value: number };
 
 export interface Spec extends TurboModule {

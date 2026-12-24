@@ -147,6 +147,12 @@ export class Engine {
     this.nextSyncAt = Math.min(this.nextSyncAt, this.misses ? 0 : this.nextSyncAt);
     this.tick();
   }
+  /** The tablet found its position, moved, or knows why it cannot: the panel should not wait minutes for that. */
+  async place(): Promise<void> {
+    if (!this.loaded || !this.s.key || this.misses) return;
+    await this.syncing; // that one may have read the position just before
+    await this.sync();
+  }
   sync(): Promise<void> {
     return (this.syncing ??= this.syncOnce().catch(() => {}).finally(() => { this.syncing = null; this.changed(); this.fill(); }));
   }
@@ -154,7 +160,8 @@ export class Engine {
     const i = await this.d.info(), { model, androidVersion, appVersion } = this.d.about;
     return {
       model, androidVersion, appVersion, network: i.network, battery: i.battery, charging: i.charging,
-      ...(i.locationAt ? { lat: i.lat, lng: i.lng, locationAt: i.locationAt } : {}),
+      locationState: i.locationState,
+      ...(i.locationAt ? { lat: i.lat, lng: i.lng, locationAt: i.locationAt, accuracy: i.accuracy } : {}),
     };
   }
   private async syncOnce(): Promise<void> {

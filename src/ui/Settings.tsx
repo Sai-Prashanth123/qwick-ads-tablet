@@ -50,7 +50,7 @@ export function Settings({ onClose, onManage }: { onClose: () => void; onManage:
             <Row name="Plays to send">{v.waitingPlays ? count(v.waitingPlays, "play") : "None"}</Row>
             <Row name="Internet">{info ? info.online ? info.network : "Not connected" : ""}</Row>
             <Row name="Battery">{info ? `${Math.round(info.battery)}%${info.charging ? ", charging" : ""}` : ""}</Row>
-            <Row name="Location">{info ? info.locationAt ? `Found ${ago(info.locationAt, Date.now()).toLowerCase()}` : access?.location ? "Searching" : "Not allowed" : ""}</Row>
+            <Row name="Location">{info ? info.locationState === "denied" ? "Not allowed" : info.locationState === "off" ? "Switched off" : info.locationAt ? `Found ${ago(info.locationAt, Date.now()).toLowerCase()}${info.locationState === "rough" ? ", approximate" : info.accuracy ? `, within ${Math.ceil(info.accuracy)} m` : ""}` : "Searching" : ""}</Row>
             <Row name="Free space">{info ? `${(info.freeBytes / 1e9).toFixed(1)} GB` : ""}</Row>
             <Row name="App version">{Native.getConstants().appVersion}</Row>
           </Panel>

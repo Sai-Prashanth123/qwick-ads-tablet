@@ -17,6 +17,7 @@ export function begin(): void {
   Native.onSignal((s) => {
     if (s.type === "progress") engine.progress(s.name, s.value);
     else if (s.type === "online") engine.online();
+    else if (s.type === "place") void engine.place();
     else engine.tick();
   });
   void engine.start();

@@ -65,6 +65,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
       putString("network", network(caps))
       putBoolean("online", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
       putDouble("lat", l?.latitude ?: 0.0); putDouble("lng", l?.longitude ?: 0.0); putDouble("locationAt", l?.time?.toDouble() ?: 0.0)
+      putDouble("accuracy", if (l?.hasAccuracy() == true) l.accuracy.toDouble() else 0.0); putString("locationState", KeepAliveService.state(context))
       putDouble("freeBytes", ads.usableSpace.toDouble())
     })
   }
@@ -171,7 +172,8 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   /* ---- permissions ---- */
   private fun granted(vararg n: String) = n.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   override fun access(p: Promise) = p.resolve(Arguments.createMap().apply {
-    putBoolean("location", granted(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    putBoolean("location", KeepAliveService.exact(context) && KeepAliveService.switchedOn(context))
+    putString("locationState", KeepAliveService.state(context))
     putBoolean("overlay", Settings.canDrawOverlays(context))
     putBoolean("battery", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
     putBoolean("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
@@ -180,7 +182,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   override fun askAccess(what: String, p: Promise) {
     val pkg = Uri.parse("package:${context.packageName}")
     when (what) {
-      "location" -> ask(p, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+      "location" -> if (KeepAliveService.exact(context)) open(p, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Intent(Settings.ACTION_SETTINGS)) else ask(p, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
       "notifications" -> if (Build.VERSION.SDK_INT >= 33) ask(p, Manifest.permission.POST_NOTIFICATIONS) else p.resolve(null)
       "overlay" -> open(p, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
       "battery" -> open(p, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

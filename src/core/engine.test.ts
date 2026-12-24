@@ -10,12 +10,12 @@ function world() {
   const w = {
     t: 1_800_000_000_000, clock: 0, online: true, loseAnswer: false, status: 200, list: [] as Campaign[], known: true,
     files: new Map<string, string>(), videos: new Set<string>(), downloads: [] as string[], fail: new Map<string, string>(),
-    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null, pulse: "", looks: 0, gates: new Map<string, Promise<void>>(), at: 0, most: 0,
+    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null, pulse: "", looks: 0, found: true, gates: new Map<string, Promise<void>>(), at: 0, most: 0,
   };
   const device: Device = {
     about: { apiUrl: "https://p.test", appVersion: "1", model: "M", androidVersion: "11" },
     now: () => w.t, uuid: () => `b${++w.ids}`, random: () => 1,
-    info: async () => ({ battery: 80, charging: true, network: "4G", online: w.online, lat: 17.4, lng: 78.3, locationAt: w.t, freeBytes: 1e9 }),
+    info: async () => ({ battery: 80, charging: true, network: "4G", online: w.online, lat: 17.4, lng: 78.3, locationAt: w.found ? w.t : 0, accuracy: 12, locationState: w.found ? "ok" : "searching", freeBytes: 1e9 }),
     read: async (n) => w.files.get(n) ?? "", write: async (n, s) => { w.files.set(n, s); },
     videos: async () => [...w.videos], removeVideo: async (n) => { w.videos.delete(n); },
     download: async (_u, n) => {
@@ -249,4 +249,16 @@ test("the QR code names the ad and the tablet that shows it", () => {
   const ad = { campaignId: "c", name: "c", videoId: "v0123abcd", scanUrl: "https://p.in/q/c" };
   expect(adLink(ad, "hyd-cab-042")).toBe("https://p.in/q/c?a=v0123abcd&t=hyd-cab-042");
   expect(adLink({ ...ad, scanUrl: null }, "x")).toBeNull();
+});
+
+test("the panel hears why there is no position, and at once when there is one", async () => {
+  const x = await paired([]); const last = () => x.w.sent[x.w.sent.length - 1].status as Record<string, unknown>;
+  x.w.found = false; await later(x, x.e, 301_000);
+  expect(last().locationState).toBe("searching"); expect(last()).not.toHaveProperty("lat");
+  const n = x.w.sent.length;
+  x.w.found = true; await x.e.place(); await settle();
+  expect(x.w.sent).toHaveLength(n + 1);
+  expect(last()).toMatchObject({ locationState: "ok", lat: 17.4, lng: 78.3, accuracy: 12 });
+  x.w.online = false; await x.e.place(); await x.e.place(); // without internet its own retries go on, nothing piles up
+  expect(x.w.sent).toHaveLength(n + 1);
 });

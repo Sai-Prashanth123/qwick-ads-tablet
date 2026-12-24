@@ -36,7 +36,13 @@ import com.facebook.react.ReactApplication
 class KeepAliveService : Service() {
   private val main = Handler(Looper.getMainLooper())
   private var awaySince = 0L
-  private var following = false
+  /** The permission and sources the position is followed with now. A change starts it again. */
+  private var following = ""
+  /** Whether Android counts this as an app that may follow the position in the background. */
+  private var placed = false
+  private var told: Location? = null
+  private var toldState = ""
+  private var toldAt = 0L
 
   private val tick = object : Runnable {
     override fun run() {
@@ -45,7 +51,9 @@ class KeepAliveService : Service() {
         // After a restart by the system there is no screen yet: the app still has to run to stay in step.
         (application as ReactApplication).reactHost?.start()
         QwickModule.signal("tick")
-        follow()
+        // Allowed after the service had started: say so to Android, or the position stops when the app is not on the screen.
+        if (Build.VERSION.SDK_INT >= 34 && !placed && located(this@KeepAliveService) && AlwaysOn.showing) foreground() else follow()
+        tell()
         comeBack()
       } catch (e: Exception) { Log.w(AlwaysOn.TAG, "Tick failed", e) }
     }
@@ -66,6 +74,7 @@ class KeepAliveService : Service() {
       val old = lastPlace
       // A rough position from the network must not replace a fresh exact one.
       if (old == null || l.time - old.time > 180_000 || l.accuracy <= old.accuracy * 1.5f) lastPlace = l
+      tell()
     }
     override fun onProviderEnabled(p: String) {}
     override fun onProviderDisabled(p: String) {}
@@ -103,27 +112,41 @@ class KeepAliveService : Service() {
     try {
       when {
         // Position in the background is allowed when this starts while the app is on the screen.
-        Build.VERSION.SDK_INT >= 34 && located() && AlwaysOn.showing -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        Build.VERSION.SDK_INT >= 34 && located(this) && (AlwaysOn.showing || placed) -> { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); placed = true }
         Build.VERSION.SDK_INT >= 34 -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        Build.VERSION.SDK_INT >= 29 && located() -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        Build.VERSION.SDK_INT >= 29 && located(this) -> startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         else -> startForeground(1, n)
       }
     } catch (e: Exception) { Log.w(AlwaysOn.TAG, "Could not stay in the foreground", e) }
     follow()
   }
 
-  private fun located() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
   @SuppressLint("MissingPermission")
   private fun follow() {
-    if (following || !located()) return
+    if (!located(this)) return
     val lm = getSystemService(LocationManager::class.java)
-    for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) try {
-      if (p !in lm.allProviders) continue
+    // "fused" joins satellites, Wi-Fi and mobile masts, so it also finds a tablet indoors.
+    val all = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "fused").filter { it in lm.allProviders }
+    val how = "${exact(this)} $all ${all.filter { lm.isProviderEnabled(it) }}"
+    if (how == following) return
+    lm.removeUpdates(places)
+    // An approximate position from before must not stay once the exact one is allowed.
+    if (following.startsWith("false") && exact(this)) lastPlace = null
+    following = how
+    for (p in all) try {
       lm.getLastKnownLocation(p)?.let { if (lastPlace == null || it.time > lastPlace!!.time) lastPlace = it }
-      lm.requestLocationUpdates(p, 60_000, 0f, places, Looper.getMainLooper())
-      following = true
+      lm.requestLocationUpdates(p, if (p == LocationManager.GPS_PROVIDER) 20_000 else 30_000, 0f, places, Looper.getMainLooper())
     } catch (e: Exception) { Log.w(AlwaysOn.TAG, "No position from $p", e) }
+  }
+
+  /** Has the panel told at once about the first position, a real move, or a new reason why there is none. At most once a minute for moves. */
+  private fun tell() {
+    val l = lastPlace; val state = state(this); val now = SystemClock.elapsedRealtime(); val old = told
+    val first = l != null && old == null
+    val moved = l != null && old != null && now - toldAt > 60_000 && (l.distanceTo(old) > 250 || l.accuracy < old.accuracy / 3)
+    if (!first && !moved && state == toldState) return
+    told = l; toldState = state; toldAt = now
+    QwickModule.signal("place")
   }
 
   /** Passengers get no time outside the ads. Someone in the settings, or a tablet that was put to sleep, gets a minute and a half. */
@@ -136,6 +159,16 @@ class KeepAliveService : Service() {
   companion object {
     @Volatile var lastPlace: Location? = null
     @Volatile var online = false
+    private fun has(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    fun exact(c: Context) = has(c, Manifest.permission.ACCESS_FINE_LOCATION)
+    fun located(c: Context) = exact(c) || has(c, Manifest.permission.ACCESS_COARSE_LOCATION)
+    /** Android's own switch for the whole tablet. */
+    fun switchedOn(c: Context): Boolean {
+      val lm = c.getSystemService(LocationManager::class.java)
+      return if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    }
+    /** What stands in the way of an exact position, in the words the panel knows. */
+    fun state(c: Context) = when { !located(c) -> "denied"; !switchedOn(c) -> "off"; !exact(c) -> "rough"; lastPlace == null -> "searching"; else -> "ok" }
     fun start(c: Context) {
       try { ContextCompat.startForegroundService(c, Intent(c, KeepAliveService::class.java)) } catch (e: Exception) { Log.w(AlwaysOn.TAG, "The service could not start", e) }
     }
