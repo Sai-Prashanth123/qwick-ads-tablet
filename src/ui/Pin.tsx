@@ -35,7 +35,7 @@ export function ChoosePin() {
     else { setWrong(true); setFirst(""); setPin(""); }
   };
   return (
-    <Step title={first ? "Type the PIN again" : "Choose a PIN"} text={wrong ? "The two PINs were different. Choose a PIN again." : "The PIN keeps passengers out of this tablet's settings. Use the same PIN on all your tablets, so it is easy to remember."}>
+    <Step title={first ? "Type the PIN again" : "Choose a PIN"} text={wrong ? "The two PINs were different. Choose a PIN again." : "The PIN keeps passengers out of this tablet's settings. Use the same PIN on all your tablets, so it is easy to remember. Admins can look it up in the control panel."}>
       <Pad value={pin} onChange={typed} />
     </Step>
   );
@@ -53,7 +53,7 @@ export function AskPin({ pin, onRight, onCancel }: { pin: string; onRight: () =>
     if (++misses >= 5) { misses = 0; lockedUntil = Date.now() + 60_000; setNote("Too many tries. Wait one minute."); } else setNote("This PIN is not correct.");
   };
   return (
-    <Step title="Settings" text={note || "Type this tablet's PIN. The ads come back by themselves if you do nothing."}>
+    <Step title="Type the PIN" text={note || "The PIN opens the settings and the way out of the ads. If it is forgotten, look it up in the control panel under Tablets."}>
       <Pad value={value} onChange={typed} />
       <Button label="Back to the ads" onPress={onCancel} style={{ marginTop: 18 }} />
     </Step>

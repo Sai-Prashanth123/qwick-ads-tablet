@@ -32,7 +32,13 @@ object AlwaysOn {
     prefs(c).edit().putBoolean("on", on).apply()
     if (on) wakeUpCalls(c)
   }
-  fun pausedUntil(c: Context, at: Long) = prefs(c).edit().putLong("paused", at).apply()
+  fun pausedUntil(c: Context, at: Long, out: Boolean = false) = prefs(c).edit().putLong("paused", at).putBoolean("out", out).apply()
+  /** Someone with the PIN has left the ads on purpose. The Home button then leads to the tablet's own home screen. */
+  fun out(c: Context) = paused(c) && prefs(c).getBoolean("out", false)
+  /** Someone without the PIN tried to leave: the PIN pad is waiting when the app is back. */
+  @Volatile private var tried = false
+  fun askPin() { tried = false; QwickModule.signal("leave") }
+  fun back() { if (tried) askPin() }
   /** The 24 hour limit is for a clock that jumped. */
   fun paused(c: Context): Boolean = (prefs(c).getLong("paused", 0) - System.currentTimeMillis()) in 1..86_400_000
 
@@ -53,7 +59,9 @@ object AlwaysOn {
   /** Someone left the ads without the PIN: come straight back. Older Androids hold an app back for five seconds after the Home button, so it tries again. */
   fun left(c: Context) {
     main.removeCallbacksAndMessages(null)
-    if (Kiosk.wanted) for (ms in longArrayOf(300, 1200, 2800, 5600)) main.postDelayed({ if (Kiosk.wanted && awake(c)) show(c, ms == 2800L || ms == 5600L) }, ms)
+    if (!Kiosk.wanted) return
+    if (enabled(c) && awake(c) && !paused(c)) tried = true
+    for (ms in longArrayOf(300, 1200, 2800, 5600)) main.postDelayed({ if (Kiosk.wanted && awake(c)) show(c, ms == 2800L || ms == 5600L) }, ms)
   }
 
   /** Every 15 minutes, in case the system has stopped the service. */

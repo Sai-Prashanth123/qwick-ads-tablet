@@ -11,7 +11,7 @@ The screen in the cab, for Android tablets and phones, and iPhone and iPad. Reac
 5. Some makers (Xiaomi, Oppo, Vivo, Realme) have an extra **Autostart** switch on the app's page in the settings. Turn it on.
 6. Restart the tablet once from its power menu and see the ads come up by themselves. Do not skip this: Android saves the permission "Open by itself" late, and a tablet that loses power soon after the setup can forget it.
 
-**Settings on the tablet:** hold the top left corner for two seconds and type the PIN.
+**Settings on the tablet:** press Back or Home, or hold the top left corner for two seconds, and type the PIN. *Leave the ads* opens the tablet's own home screen for 15 minutes. A forgotten PIN is in the control panel under Tablets.
 
 ## What it does
 
@@ -53,6 +53,6 @@ For an update raise `versionCode` and `versionName` in `android/app/build.gradle
 
 ## Passenger lock
 
-- **Basic**, on every Android tablet: allow *Open by itself* and *Home button* during setup. Passengers who leave come back to the ads within seconds.
+- **Basic**, on every Android tablet: allow *Open by itself* and *Home button* during setup. Passengers who try to leave get the PIN pad.
 - **Full**, once per tablet with a computer: `tools/Lock-Tablet.bat` makes the app the tablet's device owner (`adb shell dpm set-device-owner com.qwickads.tablet/.OwnerReceiver`). Android then blocks Home, Recents, the bars, the lock screen and all other apps, also after a restart. The tablet must have no accounts when you do this. The PIN opens the settings, and *Remove the full lock* there gives the role back. While the lock is on, the app cannot be removed from the tablet.
 - **iPad:** apps may not lock an iPad. Switch on Guided Access by hand: Settings, Accessibility, Guided Access.

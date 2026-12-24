@@ -241,6 +241,7 @@ test("a server fault keeps the ads playing, and a refused batch does not block t
 test("remembers the pin and setup, and a damaged file starts clean", async () => {
   const x = await paired([]); await x.e.setPin("4821"); await x.e.finishSetup();
   expect((await x.open()).view).toMatchObject({ pin: "4821", setUp: true, tabletId: "cab-1" });
+  expect(x.w.sent.at(-1)!.status).toMatchObject({ pin: "4821" }); // for a forgotten PIN
   x.w.files.set("state", "{broken"); x.w.files.set("plays", "null");
   expect((await x.open()).view).toMatchObject({ loaded: true, tabletId: null });
 });

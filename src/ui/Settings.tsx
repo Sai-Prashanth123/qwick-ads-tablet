@@ -22,7 +22,8 @@ export function Settings({ onClose, onManage }: { onClose: () => void; onManage:
     <ScrollView style={s.fill} contentContainerStyle={[{ gap: 18 }, edge(pad)]}>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: wide ? "center" : "stretch" }}>
         <View style={s.grow}><T kind="title">{v.tabletId ?? "Not connected"}</T><T color={v.problem ? C.warn : C.ink2}>{v.problem ?? "Connected to the control panel"}</T></View>
-        <View style={{ flexDirection: "row", gap: 12 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+          {Platform.OS === "android" && <Button label="Leave the ads" icon={DoorOpen} onPress={() => { onClose(); Native.leaveFor(15); }} style={wide ? undefined : s.grow} />}
           <Button label="Sync now" icon={RefreshCw} busy={v.syncing} onPress={() => { void engine.sync(); }} style={wide ? undefined : s.grow} />
           <Button label="Back to the ads" kind="primary" icon={Play} onPress={onClose} style={wide ? undefined : s.grow} />
         </View>
@@ -68,7 +69,7 @@ export function Settings({ onClose, onManage }: { onClose: () => void; onManage:
           <Panel title="Leave or disconnect">
             <View style={{ gap: 12, paddingTop: 8 }}>
               <Button label="Wi-Fi settings" icon={Wifi} onPress={() => { Native.askAccess("wifi").catch(() => {}); }} />
-              {Platform.OS === "android" ? <Button label="Leave the ads for 15 minutes" icon={DoorOpen} onPress={() => { onClose(); Native.leaveFor(15); }} />
+              {Platform.OS === "android" ? <T kind="small" color={C.ink3}>"Leave the ads" at the top opens the tablet's own home screen. The ads come back after 15 minutes, or when you open Qwick Ads.</T>
                 : <T kind="small" color={C.ink3}>To keep passengers in this app, turn on Guided Access in the iPad settings under Accessibility, open the ads, and press the side button three times.</T>}
               {sure ? <>
                 <T color={C.ink2}>The ads on this tablet will be deleted. You need a new pairing code to connect it again.</T>

@@ -11,7 +11,7 @@ export type Info = {
   locationState: string;
 };
 export type Access = { /** Allowed, exact and switched on. */ location: boolean; locationState: string; overlay: boolean; battery: boolean; notifications: boolean; /** The Home button leads to the ads. */ home: boolean; /** Android itself keeps people in the app. */ full: boolean };
-/** tick: every 10 seconds, also in the background. online: the internet is back. place: the first position, a real move, or a new reason why there is none. progress: name + share downloaded, 0 to 1. */
+/** tick: every 10 seconds, also in the background. online: the internet is back. place: the first position, a real move, or a new reason why there is none. leave: someone without the PIN tried to get out. progress: name + share downloaded, 0 to 1. */
 export type Signal = { type: string; name: string; value: number };
 
 export interface Spec extends TurboModule {

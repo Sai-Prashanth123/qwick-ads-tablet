@@ -106,7 +106,7 @@ export class Engine {
     void this.sync();
     return null;
   }
-  async setPin(pin: string): Promise<void> { this.s.pin = pin; await this.save(); this.changed(); }
+  async setPin(pin: string): Promise<void> { this.s.pin = pin; await this.save(); this.changed(); void this.sync(); }
   async finishSetup(): Promise<void> { this.s.setUp = true; await this.save(); this.changed(); }
   /** Forgets this tablet's connection and deletes its ads. Plays that were not sent yet are kept for the next connection. */
   async disconnect(removed = false): Promise<void> {
@@ -160,6 +160,8 @@ export class Engine {
     const i = await this.d.info(), { model, androidVersion, appVersion } = this.d.about;
     return {
       model, androidVersion, appVersion, network: i.network, battery: i.battery, charging: i.charging,
+      // Signed-in admins can look it up in the panel when it is forgotten.
+      ...(this.s.pin ? { pin: this.s.pin } : {}),
       locationState: i.locationState,
       ...(i.locationAt ? { lat: i.lat, lng: i.lng, locationAt: i.locationAt, accuracy: i.accuracy } : {}),
     };

@@ -1,5 +1,6 @@
 package com.qwickads.tablet
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -23,6 +24,7 @@ class MainActivity : ReactActivity() {
     AlwaysOn.screen = WeakReference(this)
     if (old != null && old !== this) Kiosk.close(old)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    pass(intent)
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
@@ -32,8 +34,23 @@ class MainActivity : ReactActivity() {
     }
   }
 
+  /** Home was pressed while someone with the PIN is out of the ads: this app only passes them on. */
+  private var passing = false
+  private fun pass(i: Intent?): Boolean {
+    if (i?.hasCategory(Intent.CATEGORY_HOME) != true || !AlwaysOn.out(this)) return false
+    passing = true
+    startActivity(Kiosk.otherHome(this))
+    return true
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (!pass(intent) && intent.hasCategory(Intent.CATEGORY_HOME) && Kiosk.wanted && AlwaysOn.enabled(this) && !AlwaysOn.paused(this)) AlwaysOn.askPin()
+  }
+
   override fun onResume() {
     super.onResume()
+    if (passing) { passing = false; return }
     AlwaysOn.showing = true
     AlwaysOn.pausedUntil(this, 0)
     KeepAliveService.start(this)
@@ -51,7 +68,7 @@ class MainActivity : ReactActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     AlwaysOn.focused = hasFocus
-    if (hasFocus) hideBars() else AlwaysOn.left(applicationContext)
+    if (hasFocus) { hideBars(); AlwaysOn.back() } else AlwaysOn.left(applicationContext)
   }
 
   private fun hideBars() {

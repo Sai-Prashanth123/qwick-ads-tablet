@@ -9,6 +9,8 @@ export const engine = new Engine({
   read: (n) => Native.read(n), write: (n, t) => Native.write(n, t),
   videos: () => Native.videos(), download: (u, n) => Native.download(u, n), removeVideo: (n) => Native.removeVideo(n),
 });
+/** Called when someone tries to leave the ads. A set, because Android can open the new screen before the old one is gone. */
+export const leaving = new Set<() => void>();
 let begun = false;
 /** Runs with or without a screen, so the tablet stays in step in the background too. */
 export function begin(): void {
@@ -17,6 +19,7 @@ export function begin(): void {
   Native.onSignal((s) => {
     if (s.type === "progress") engine.progress(s.name, s.value);
     else if (s.type === "online") engine.online();
+    else if (s.type === "leave") leaving.forEach((ask) => ask());
     else if (s.type === "place") void engine.place();
     else engine.tick();
   });

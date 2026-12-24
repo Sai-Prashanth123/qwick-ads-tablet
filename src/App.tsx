@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BackHandler, StatusBar, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useEngine } from "./engine";
+import { leaving, useEngine } from "./engine";
 import Native from "./native/NativeQwick";
 import { AllowAccess } from "./ui/Access";
 import { Connect } from "./ui/Connect";
@@ -12,7 +12,7 @@ import { Settings } from "./ui/Settings";
 import { s } from "./ui/theme";
 
 /** Settings open after holding the top left corner this long, and close when nobody touches them. */
-const HOLD = 2000, IDLE = { pin: 30_000, settings: 3 * 60_000, panel: 30 * 60_000 };
+const HOLD = 2000, IDLE = { pin: 20_000, settings: 3 * 60_000, panel: 30 * 60_000 };
 
 export default function App() {
   const v = useEngine(), [open, setOpen] = useState<"" | "pin" | "settings" | "panel">("");
@@ -22,7 +22,13 @@ export default function App() {
   // Whoever has the PIN may leave from the settings. Everyone else stays in the ads.
   const locked = running && (open === "" || open === "pin");
   useEffect(() => { if (v.loaded) Native.setLocked(locked); }, [v.loaded, locked]);
-  useEffect(() => { const b = BackHandler.addEventListener("hardwareBackPress", () => { setOpen(""); return true; }); return () => b.remove(); }, []);
+  // Back, Home and Recents all lead to the PIN pad. Without the PIN the ads go on by themselves.
+  useEffect(() => {
+    const ask = () => { if (running) setOpen((o) => o || "pin"); };
+    leaving.add(ask);
+    return () => { leaving.delete(ask); };
+  }, [running]);
+  useEffect(() => { const b = BackHandler.addEventListener("hardwareBackPress", () => { setOpen((o) => (o || !running ? "" : "pin")); return true; }); return () => b.remove(); }, [running]);
   useEffect(() => {
     if (!open) return;
     touched.current = Date.now();

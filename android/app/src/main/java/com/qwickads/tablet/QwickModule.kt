@@ -234,7 +234,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   override fun setLocked(on: Boolean) { Kiosk.wanted = on; context.runOnUiQueueThread { onScreen() } }
   override fun removeLock(p: Promise) { context.runOnUiQueueThread { Kiosk.giveBack(context, context.currentActivity); p.resolve(null) } }
   override fun leaveFor(minutes: Double) {
-    AlwaysOn.pausedUntil(context, System.currentTimeMillis() + (minutes * 60_000).toLong())
+    AlwaysOn.pausedUntil(context, System.currentTimeMillis() + (minutes * 60_000).toLong(), true)
     context.runOnUiQueueThread { Kiosk.open(context, context.currentActivity); context.startActivity(Kiosk.otherHome(context)) }
   }
 
