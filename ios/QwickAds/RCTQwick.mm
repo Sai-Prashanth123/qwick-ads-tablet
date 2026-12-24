@@ -285,8 +285,8 @@ static BOOL located(CLLocationManager *m) { return m.authorizationStatus == kCLA
   CLLocation *l = all.lastObject;
   if (l.horizontalAccuracy < 0) return;
   _place = l;
-  // The panel hears at once about the first position, and at most once a minute about a real move.
-  if (!_told || (-_toldAt.timeIntervalSinceNow > 60 && ([l distanceFromLocation:_told] > 250 || l.horizontalAccuracy < _told.horizontalAccuracy / 3))) { _told = l; _toldAt = [NSDate date]; [self signal:@"place" name:@"" value:0]; }
+  // The panel hears at once about the first position, and at most twice a minute about a real move.
+  if (!_told || (-_toldAt.timeIntervalSinceNow > 30 && ([l distanceFromLocation:_told] > 100 || l.horizontalAccuracy < _told.horizontalAccuracy / 3))) { _told = l; _toldAt = [NSDate date]; [self signal:@"place" name:@"" value:0]; }
 }
 - (void)locationManager:(CLLocationManager *)m didFailWithError:(NSError *)e { /* it keeps trying by itself */ }
 

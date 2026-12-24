@@ -135,15 +135,15 @@ class KeepAliveService : Service() {
     following = how
     for (p in all) try {
       lm.getLastKnownLocation(p)?.let { if (lastPlace == null || it.time > lastPlace!!.time) lastPlace = it }
-      lm.requestLocationUpdates(p, if (p == LocationManager.GPS_PROVIDER) 20_000 else 30_000, 0f, places, Looper.getMainLooper())
+      lm.requestLocationUpdates(p, if (p == LocationManager.GPS_PROVIDER) 10_000 else 20_000, 0f, places, Looper.getMainLooper())
     } catch (e: Exception) { Log.w(AlwaysOn.TAG, "No position from $p", e) }
   }
 
-  /** Has the panel told at once about the first position, a real move, or a new reason why there is none. At most once a minute for moves. */
+  /** Has the panel told at once about the first position, a real move, or a new reason why there is none. At most twice a minute for moves. */
   private fun tell() {
     val l = lastPlace; val state = state(this); val now = SystemClock.elapsedRealtime(); val old = told
     val first = l != null && old == null
-    val moved = l != null && old != null && now - toldAt > 60_000 && (l.distanceTo(old) > 250 || l.accuracy < old.accuracy / 3)
+    val moved = l != null && old != null && now - toldAt > 30_000 && (l.distanceTo(old) > 100 || l.accuracy < old.accuracy / 3)
     if (!first && !moved && state == toldState) return
     told = l; toldState = state; toldAt = now
     QwickModule.signal("place")

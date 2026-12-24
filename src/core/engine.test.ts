@@ -10,7 +10,7 @@ function world() {
   const w = {
     t: 1_800_000_000_000, clock: 0, online: true, loseAnswer: false, status: 200, list: [] as Campaign[], known: true,
     files: new Map<string, string>(), videos: new Set<string>(), downloads: [] as string[], fail: new Map<string, string>(),
-    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null, pulse: "", looks: 0, found: true, gates: new Map<string, Promise<void>>(), at: 0, most: 0,
+    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null, pulse: "", looks: 0, found: true, playsSeconds: undefined as number | undefined, gates: new Map<string, Promise<void>>(), at: 0, most: 0,
   };
   const device: Device = {
     about: { apiUrl: "https://p.test", appVersion: "1", model: "M", androidVersion: "11" },
@@ -39,7 +39,7 @@ function world() {
       if (b.batchId && !w.batches.has(b.batchId)) { w.batches.add(b.batchId); for (const p of b.plays as Play[]) w.counted.set(p.videoId, (w.counted.get(p.videoId) ?? 0) + p.count); }
       if (w.loseAnswer) throw new Error("lost");
       const version = JSON.stringify(w.list);
-      return { status: 200, body: JSON.stringify({ now: w.t + w.clock, version, playlist: b.version === version ? null : w.list, nextSyncSeconds: 300 }) };
+      return { status: 200, body: JSON.stringify({ now: w.t + w.clock, version, playlist: b.version === version ? null : w.list, nextSyncSeconds: 300, playsSeconds: w.playsSeconds }) };
     },
   };
   return { w, device, open: async () => { const e = new Engine(device); await e.start(); await settle(); return e; } };
@@ -262,4 +262,23 @@ test("the panel hears why there is no position, and at once when there is one", 
   expect(last()).toMatchObject({ locationState: "ok", lat: 17.4, lng: 78.3, accuracy: 12 });
   x.w.online = false; await x.e.place(); await x.e.place(); // without internet its own retries go on, nothing piles up
   expect(x.w.sent).toHaveLength(n + 1);
+});
+
+test("plays reach the panel within seconds, once each, also after the internet was away", async () => {
+  const x = await paired([camp("a", ["v1"])]); x.w.playsSeconds = 20; await later(x, x.e, 301_000);
+  const total = () => x.w.counted.get("v1") ?? 0, start = total(), sent = x.w.sent.length;
+  await x.e.played(x.e.next()!); await settle(); expect(total()).toBe(start); // sent together with the next ones
+  await later(x, x.e, 21_000); expect(total()).toBe(start + 1); expect(x.w.sent).toHaveLength(sent + 1);
+  await later(x, x.e, 21_000); expect(x.w.sent).toHaveLength(sent + 1); // nothing new, nothing sent
+  await x.e.played(x.e.next()!); await settle(); expect(total()).toBe(start + 2); // long enough ago: at once
+  x.w.online = false; await later(x, x.e, 21_000); for (let i = 0; i < 5; i++) await x.e.played(x.e.next()!); await later(x, x.e, 301_000);
+  x.w.online = true; x.e.online(); await settle(); await later(x, x.e, 21_000); expect(total()).toBe(start + 7);
+});
+
+test("a new ad comes on right after the current one", async () => {
+  const x = await paired([camp("a", ["v1", "v2"]), camp("b", ["v3"]), camp("c", ["v4"])]);
+  for (let i = 0; i < 8; i++) x.e.next();
+  x.w.list = [...x.w.list, camp("d", ["v8", "v9"])]; await later(x, x.e, 301_000);
+  expect([x.e.next()!.videoId, x.e.next()!.videoId].sort()).toEqual(["v8", "v9"]);
+  expect(["v8", "v9"]).not.toContain(x.e.next()!.videoId); // then everyone takes turns again
 });

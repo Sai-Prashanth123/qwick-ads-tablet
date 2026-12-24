@@ -17,7 +17,7 @@ export type View = {
 };
 type Saved = { tabletId: string; key: string; pin: string; setUp: boolean; removed: boolean; version: string; list: Campaign[]; clock: number; lastSyncAt: number; /** The panel's change mark this list was read with. */ pulse?: string };
 type Fault = { tries: number; until: number; problem: string };
-type Answer = { now?: number; version?: string; playlist?: Campaign[] | null; nextSyncSeconds?: number };
+type Answer = { now?: number; version?: string; playlist?: Campaign[] | null; nextSyncSeconds?: number; /** How long finished plays may wait before they are sent. */ playsSeconds?: number };
 
 export const PROBLEMS: Record<string, string> = {
   OFFLINE: "The internet stopped during the download.",
@@ -44,6 +44,7 @@ export class Engine {
   private syncing: Promise<void> | null = null;
   private looking = false;
   private nextSyncAt = 0;
+  private playsAt = 0;
   private misses = 0;
   private refused = 0;
   private problem: string | null = null;
@@ -120,7 +121,7 @@ export class Engine {
   /* ---- in step with the panel ---- */
   tick(): void {
     if (!this.loaded || !this.s.key) return;
-    if (this.d.now() >= this.nextSyncAt || this.nextSyncAt - this.d.now() > 60 * MINUTE) void this.sync();
+    if (this.d.now() >= this.nextSyncAt || this.nextSyncAt - this.d.now() > 60 * MINUTE || this.playsDue()) void this.sync();
     else void this.peek();
     this.fill();
   }
@@ -147,6 +148,8 @@ export class Engine {
     this.nextSyncAt = Math.min(this.nextSyncAt, this.misses ? 0 : this.nextSyncAt);
     this.tick();
   }
+  /** Plays reach the panel within seconds. Without internet they wait here, and the retries send them. */
+  private playsDue = () => !!this.s.key && !this.misses && this.ledger.waiting > 0 && (this.d.now() >= this.playsAt || this.playsAt - this.d.now() > 60 * MINUTE);
   /** The tablet found its position, moved, or knows why it cannot: the panel should not wait minutes for that. */
   async place(): Promise<void> {
     if (!this.loaded || !this.s.key || this.misses) return;
@@ -192,6 +195,7 @@ export class Engine {
     this.misses = 0; this.problem = null;
     // Spread out a little, so a whole fleet does not call at the same second.
     this.nextSyncAt = this.d.now() + Math.min(3600, Math.max(30, a.nextSyncSeconds ?? 300)) * 1000 * (0.9 + this.d.random() * 0.1);
+    this.playsAt = this.d.now() + Math.min(3600, Math.max(10, a.playsSeconds ?? 120)) * 1000;
     await this.save();
     this.changed();
     await this.clean();
@@ -219,6 +223,7 @@ export class Engine {
     try {
       await this.d.download(v.url, v.id);
       this.have.add(v.id);
+      this.rotation.add(v.id);
       // A video that downloads but will not play keeps its count, so it is not fetched again and again.
       if (this.faults.get(v.id)?.problem !== PROBLEMS.PLAY) this.faults.delete(v.id);
       else this.faults.get(v.id)!.until = 0;
@@ -246,11 +251,12 @@ export class Engine {
     return !!c && this.live(c) && c.videos.some((v) => v.id === ad.videoId);
   }
   /** An ad played to its end. */
-  played(ad: Ad): Promise<void> {
+  async played(ad: Ad): Promise<void> {
     if (this.faults.get(ad.videoId)?.problem === PROBLEMS.PLAY) this.faults.delete(ad.videoId);
     this.ledger.add(ad.campaignId, ad.videoId, this.now());
     this.changed();
-    return this.saveLedger();
+    await this.saveLedger();
+    if (this.playsDue()) void this.sync();
   }
   /** An ad would not play: get a fresh copy later, and show the others meanwhile. */
   async broken(ad: Ad): Promise<void> {
