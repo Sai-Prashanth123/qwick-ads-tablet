@@ -17,6 +17,9 @@ const AHEAD = 2.5;
 /** A finished ad keeps its last picture on top this long, until the next one is moving. */
 const HOLD = 400;
 
+/** The file lies on the tablet, so a few seconds of it in memory are enough. The usual 50 seconds of two large ads can be too much for a small tablet. */
+const BUFFER = { minBufferMs: 5000, maxBufferMs: 5000, bufferForPlaybackMs: 500, bufferForPlaybackAfterRebufferMs: 1000 };
+
 /** cold: opening it ahead of time did not work, so it is opened when its turn comes. */
 type Turn = { n: number; ad: Ad; cold?: boolean };
 let turns = 0;
@@ -71,7 +74,7 @@ function Screen({ ad, link, on, onMove, onEnd, onError }: { ad: Ad; link: string
   const { video: v, fill, qr } = layout(width, height, ratio, !!link, safe);
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.canvas, opacity: on && !ratio ? 0 : 1 }]}>
-      <Video source={{ uri: Native.videoUri(ad.videoId) }} style={{ position: "absolute", left: v.x, top: v.y, width: v.w, height: v.h }} resizeMode={fill ? "cover" : "contain"} viewType={ViewType.TEXTURE}
+      <Video source={{ uri: Native.videoUri(ad.videoId), bufferConfig: BUFFER }} style={{ position: "absolute", left: v.x, top: v.y, width: v.w, height: v.h }} resizeMode={fill ? "cover" : "contain"} viewType={ViewType.TEXTURE}
         paused={!on} controls={false} preventsDisplaySleepDuringVideoPlayback playInBackground={false}
         onLoad={(e) => { const { width: a, height: b } = e.naturalSize; if (a > 0 && b > 0) setRatio(a / b); onMove(e.duration || Infinity); }}
         onProgress={(e) => onMove(e.seekableDuration > 0 ? e.seekableDuration - e.currentTime : Infinity)} onEnd={onEnd} onError={onError} />

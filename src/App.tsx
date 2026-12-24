@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, StatusBar, View } from "react-native";
+import { AppState, BackHandler, StatusBar, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { leaving, useEngine } from "./engine";
 import Native from "./native/NativeQwick";
@@ -12,7 +12,7 @@ import { Settings } from "./ui/Settings";
 import { s } from "./ui/theme";
 
 /** Settings open after holding the top left corner this long, and close when nobody touches them. */
-const HOLD = 2000, IDLE = { pin: 20_000, settings: 3 * 60_000, panel: 30 * 60_000 };
+const HOLD = 2000, IDLE = { pin: 4_000, settings: 3 * 60_000, panel: 30 * 60_000 };
 
 export default function App() {
   const v = useEngine(), [open, setOpen] = useState<"" | "pin" | "settings" | "panel">("");
@@ -31,9 +31,12 @@ export default function App() {
   useEffect(() => { const b = BackHandler.addEventListener("hardwareBackPress", () => { setOpen((o) => (o || !running ? "" : "pin")); return true; }); return () => b.remove(); }, [running]);
   useEffect(() => {
     if (!open) return;
-    touched.current = Date.now();
-    const t = setInterval(() => { if (Date.now() - touched.current > IDLE[open]) setOpen(""); }, 2000);
-    return () => clearInterval(t);
+    const again = () => { touched.current = Date.now(); };
+    again();
+    // The time counts only while the screen can be seen: after Home, Android may need a moment to bring it back.
+    const seen = AppState.addEventListener("change", again);
+    const t = setInterval(() => { if (AppState.currentState !== "active" && open === "pin") again(); else if (Date.now() - touched.current >= IDLE[open]) setOpen(""); }, 200);
+    return () => { clearInterval(t); seen.remove(); };
   }, [open]);
   // A tablet leaves the ads for the panel only while it is in use. A manager's phone stays in it, also the next time.
   const [manage, setManage] = useState(false), [asked, setAsked] = useState(false);

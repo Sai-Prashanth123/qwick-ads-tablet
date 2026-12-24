@@ -53,7 +53,7 @@ export function AskPin({ pin, onRight, onCancel }: { pin: string; onRight: () =>
     if (++misses >= 5) { misses = 0; lockedUntil = Date.now() + 60_000; setNote("Too many tries. Wait one minute."); } else setNote("This PIN is not correct.");
   };
   return (
-    <Step title="Type the PIN" text={note || "The PIN opens the settings and the way out of the ads. If it is forgotten, look it up in the control panel under Tablets."}>
+    <Step title="Type the PIN" text={note || "The ads come back after 4 seconds without a tap. If the PIN is forgotten, look it up in the control panel under Tablets."}>
       <Pad value={value} onChange={typed} />
       <Button label="Back to the ads" onPress={onCancel} style={{ marginTop: 18 }} />
     </Step>

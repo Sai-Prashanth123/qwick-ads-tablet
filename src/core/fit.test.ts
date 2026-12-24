@@ -23,13 +23,17 @@ test("a wide ad fills a tablet and is shown whole on an iPad", () => {
   const pad = layout(1024, 768, WIDE, false);
   expect(pad.fill).toBe(false); expect(pad.video).toMatchObject({ x: 0, y: 96, w: 1024, h: 576 });
 });
-test("where there is free space the code does not cover the ad", () => {
-  const covers = (w: number, h: number, r: number) => { const { video: v, qr: q } = layout(w, h, r, true); return q!.x < v.x + v.w && q!.x + q!.w > v.x && q!.y < v.y + v.h && q!.y + q!.h > v.y; };
-  expect(covers(360, 800, WIDE)).toBe(false);
-  expect(covers(800, 360, WIDE)).toBe(false);
-  expect(covers(1280, 800, TALL)).toBe(false);
-  expect(covers(800, 1280, WIDE)).toBe(false);
-  expect(covers(1280, 800, WIDE)).toBe(true);
+test.each(screens)("%s: the code never moves or shrinks an ad, and sits in the same corner for every ad", (_n, w, h) => {
+  const spots = [WIDE, TALL, 1, 4 / 3, 1920 / 810].map((r) => {
+    const withCode = layout(w, h, r, true, safe), plain = layout(w, h, r, false, safe);
+    expect(withCode.video).toEqual(plain.video); expect(withCode.fill).toBe(plain.fill);
+    return withCode.qr;
+  });
+  for (const q of spots) expect(q).toEqual(spots[0]);
+});
+test("a very wide ad keeps the full width and stays in the middle", () => {
+  const { video: v } = layout(1280, 800, 1920 / 810, true);
+  expect(v).toMatchObject({ x: 0, y: 130, w: 1280, h: 540 });
 });
 test("without a link the ad stays in the middle", () => {
   const { video: v } = layout(800, 360, WIDE, false);
