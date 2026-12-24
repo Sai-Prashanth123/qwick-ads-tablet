@@ -73,7 +73,7 @@
   _places.distanceFilter = 25;
   _places.pausesLocationUpdatesAutomatically = NO;
   __weak RCTQwick *me = self;
-  _tick = [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *t) { [me signal:@"tick" name:@"" value:0]; }];
+  _tick = [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *t) { [me signal:@"tick" name:@"" value:0]; }];
 }
 - (void)invalidate {
   [_tick invalidate];
@@ -133,6 +133,16 @@
   [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
   [r setValue:@"1" forHTTPHeaderField:@"X-Qwick"];
   if (key.length) [r setValue:key forHTTPHeaderField:@"X-Tablet-Key"];
+  [[_api dataTaskWithRequest:r completionHandler:^(NSData *data, NSURLResponse *a, NSError *e) {
+    if (e || ![a isKindOfClass:NSHTTPURLResponse.class]) return reject(@"OFFLINE", e.localizedDescription ?: @"No answer", e);
+    resolve(@{ @"status" : @(((NSHTTPURLResponse *)a).statusCode), @"body" : [[NSString alloc] initWithData:data ?: NSData.data encoding:NSUTF8StringEncoding] ?: @"" });
+  }] resume];
+}
+
+- (void)get:(NSString *)url resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
+  NSURL *u = [NSURL URLWithString:url];
+  if (!u) return reject(@"OFFLINE", @"Not an address", nil);
+  NSURLRequest *r = [NSURLRequest requestWithURL:u cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
   [[_api dataTaskWithRequest:r completionHandler:^(NSData *data, NSURLResponse *a, NSError *e) {
     if (e || ![a isKindOfClass:NSHTTPURLResponse.class]) return reject(@"OFFLINE", e.localizedDescription ?: @"No answer", e);
     resolve(@{ @"status" : @(((NSHTTPURLResponse *)a).statusCode), @"body" : [[NSString alloc] initWithData:data ?: NSData.data encoding:NSUTF8StringEncoding] ?: @"" });
@@ -275,7 +285,7 @@ static BOOL located(CLLocationManager *m) { return m.authorizationStatus == kCLA
 
 - (void)access:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   // Apple has no switches for the other three.
-  dispatch_async(dispatch_get_main_queue(), ^{ resolve(@{ @"location" : @(self->_places && located(self->_places)), @"overlay" : @YES, @"battery" : @YES, @"notifications" : @YES }); });
+  dispatch_async(dispatch_get_main_queue(), ^{ resolve(@{ @"location" : @(self->_places && located(self->_places)), @"overlay" : @YES, @"battery" : @YES, @"notifications" : @YES, @"home" : @YES, @"full" : @NO }); });
 }
 - (void)askAccess:(NSString *)what resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -293,6 +303,9 @@ static BOOL located(CLLocationManager *m) { return m.authorizationStatus == kCLA
 #pragma mark - Staying on
 
 - (void)setAlwaysOn:(BOOL)on { dispatch_async(dispatch_get_main_queue(), ^{ UIApplication.sharedApplication.idleTimerDisabled = on; }); }
+/* Only Guided Access, switched on by hand, can lock an iPad. */
+- (void)setLocked:(BOOL)on {}
+- (void)removeLock:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject { resolve(nil); }
 - (void)leaveFor:(double)minutes { /* an iPhone or iPad app cannot leave by itself */ }
 
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {

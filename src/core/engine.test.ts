@@ -10,7 +10,7 @@ function world() {
   const w = {
     t: 1_800_000_000_000, clock: 0, online: true, loseAnswer: false, status: 200, list: [] as Campaign[], known: true,
     files: new Map<string, string>(), videos: new Set<string>(), downloads: [] as string[], fail: new Map<string, string>(),
-    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null,
+    counted: new Map<string, number>(), batches: new Set<string>(), sent: [] as { plays?: Play[]; batchId?: string; version: string; status: object }[], ids: 0, gate: null as Promise<void> | null, pulse: "", looks: 0, gates: new Map<string, Promise<void>>(), at: 0, most: 0,
   };
   const device: Device = {
     about: { apiUrl: "https://p.test", appVersion: "1", model: "M", androidVersion: "11" },
@@ -20,11 +20,15 @@ function world() {
     videos: async () => [...w.videos], removeVideo: async (n) => { w.videos.delete(n); },
     download: async (_u, n) => {
       w.downloads.push(n);
+      w.most = Math.max(w.most, ++w.at);
       if (w.gate) await w.gate;
+      await w.gates.get(n);
+      w.at--;
       const code = w.online ? w.fail.get(n) : "OFFLINE";
       if (code) throw Object.assign(new Error(code), { code });
       w.videos.add(n);
     },
+    get: async () => { w.looks++; if (!w.online) throw new Error("offline"); return w.pulse ? { status: 200, body: w.pulse } : { status: 200, body: "<!doctype html>" }; },
     post: async (url, body) => {
       if (!w.online) throw new Error("offline");
       const b = JSON.parse(body);
@@ -58,6 +62,43 @@ test("pairs, downloads each ad once, and plays only finished downloads", async (
   expect(x.w.sent).toHaveLength(2);
   expect(x.w.downloads).toHaveLength(2);
   expect(x.w.sent[1].status).toMatchObject({ battery: 80, lat: 17.4, network: "4G" });
+});
+
+const mark = (n: number) => String(n).padStart(16, "0");
+test("a change in the panel arrives with the next look, without extra syncs", async () => {
+  const x = world(); x.w.pulse = mark(1); x.w.list = [camp("a", ["v1"])];
+  const e = await x.open(); await e.pair("cab-1", "GOOD2345"); await settle();
+  await later(x, e, 10_000);
+  const n = x.w.sent.length;
+  for (let i = 0; i < 12; i++) await later(x, e, 10_000); // two quiet minutes
+  expect(x.w.sent).toHaveLength(n); expect(x.w.looks).toBeGreaterThan(10);
+  x.w.list = [camp("a", ["v1", "v2"])]; x.w.pulse = mark(2);
+  await later(x, e, 10_000);
+  expect(x.w.sent).toHaveLength(n + 1); expect(e.view.videos.v2.state).toBe("ready");
+  x.w.list = []; x.w.pulse = mark(3); await later(x, e, 10_000);
+  expect(e.view.campaigns).toEqual([]); expect(x.w.videos.size).toBe(0);
+  const again = await x.open(), m = x.w.sent.length; // the mark is remembered over a restart: one sync at the start, not two
+  await later(x, again, 10_000); expect(x.w.sent.length).toBe(m);
+});
+test("a change during a server fault is not lost, and an older panel without the mark still works", async () => {
+  const x = world(); x.w.pulse = mark(1); const e = await x.open(); await e.pair("cab-1", "GOOD2345"); await settle(); await later(x, e, 10_000);
+  x.w.status = 500; x.w.pulse = mark(2); x.w.list = [camp("a", ["v1"])];
+  for (let i = 0; i < 6; i++) await later(x, e, 10_000);
+  x.w.status = 200;
+  for (let i = 0; i < 12; i++) await later(x, e, 10_000);
+  expect(e.view.videos.v1.state).toBe("ready");
+  x.w.pulse = ""; x.w.list = []; await later(x, e, 301_000); expect(e.view.campaigns).toEqual([]);
+});
+test("ten new ads load three at a time, and a slow one holds up nothing", async () => {
+  const x = world(), all = Array.from({ length: 10 }, (_, i) => `v${i}`); let go!: () => void; x.w.gates.set("v0", new Promise((r) => { go = r; }));
+  x.w.list = [camp("a", all)]; const e = await x.open(); await e.pair("cab-1", "GOOD2345"); for (let i = 0; i < 6; i++) await settle();
+  expect([...x.w.videos].sort()).toEqual(all.slice(1)); expect(x.w.most).toBe(3); expect(e.view.videos.v0.state).toBe("downloading");
+  x.w.list = [camp("a", [...all, "late"])]; await later(x, e, 301_000); expect(e.view.videos.late.state).toBe("ready");
+  go(); await settle(); expect(e.view.videos.v0.state).toBe("ready"); expect(x.w.downloads).toHaveLength(11);
+});
+test("each ad shows its own code, or none", () => {
+  const c: Campaign = { ...camp("a", []), scanUrl: "https://p.in/q/a", videos: [{ id: "v1", url: "x", scanUrl: "https://p.in/q/a" }, { id: "v2", url: "y", scanUrl: null }, { id: "v3", url: "z" }] }, r = new Rotation();
+  expect([1, 2, 3].map(() => r.next([c], () => true)!.scanUrl)).toEqual(["https://p.in/q/a", null, "https://p.in/q/a"]);
 });
 
 test("a wrong code and no internet are explained", async () => {

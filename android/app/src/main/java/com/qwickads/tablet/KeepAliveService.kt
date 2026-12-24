@@ -31,7 +31,7 @@ import androidx.core.content.ContextCompat
 import com.facebook.react.ReactApplication
 
 /**
- * Keeps the app alive, gives it a tick every 30 seconds, follows the position, and brings the ads back.
+ * Keeps the app alive, gives it a tick every 10 seconds, follows the position, and brings the ads back.
  */
 class KeepAliveService : Service() {
   private val main = Handler(Looper.getMainLooper())
@@ -40,7 +40,7 @@ class KeepAliveService : Service() {
 
   private val tick = object : Runnable {
     override fun run() {
-      main.postDelayed(this, 30_000)
+      main.postDelayed(this, 10_000)
       try {
         // After a restart by the system there is no screen yet: the app still has to run to stay in step.
         (application as ReactApplication).reactHost?.start()
@@ -126,11 +126,11 @@ class KeepAliveService : Service() {
     } catch (e: Exception) { Log.w(AlwaysOn.TAG, "No position from $p", e) }
   }
 
-  /** Two minutes away is enough for a quick look at the settings. */
+  /** Passengers get no time outside the ads. Someone in the settings, or a tablet that was put to sleep, gets a minute and a half. */
   private fun comeBack() {
-    if (AlwaysOn.showing || AlwaysOn.paused(this)) { awaySince = 0; return }
+    if (AlwaysOn.onTop || AlwaysOn.paused(this)) { awaySince = 0; return }
     if (awaySince == 0L) awaySince = SystemClock.elapsedRealtime()
-    else if (SystemClock.elapsedRealtime() - awaySince >= 90_000) AlwaysOn.show(this)
+    else if (SystemClock.elapsedRealtime() - awaySince >= (if (Kiosk.wanted && AlwaysOn.awake(this)) 5_000 else 90_000)) AlwaysOn.show(this)
   }
 
   companion object {

@@ -9,6 +9,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import java.lang.ref.WeakReference
 
 class MainActivity : ReactActivity() {
   override fun getMainComponentName(): String = "QwickAdsTablet"
@@ -17,6 +18,10 @@ class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(null)
+    // Android opens a second copy when the app is started both as itself and as the home screen. Two would play side by side.
+    val old = AlwaysOn.screen?.get()
+    AlwaysOn.screen = WeakReference(this)
+    if (old != null && old !== this) Kiosk.close(old)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true)
@@ -32,16 +37,21 @@ class MainActivity : ReactActivity() {
     AlwaysOn.showing = true
     AlwaysOn.pausedUntil(this, 0)
     KeepAliveService.start(this)
+    // Offered as home screen but not chosen: take the offer back, so the Home button does not keep asking.
+    if (!Kiosk.full(this) && !Kiosk.isHome(this)) Kiosk.offer(this, false)
+    Kiosk.apply(this)
   }
 
   override fun onPause() {
     AlwaysOn.showing = false
     super.onPause()
+    AlwaysOn.left(applicationContext)
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) hideBars()
+    AlwaysOn.focused = hasFocus
+    if (hasFocus) hideBars() else AlwaysOn.left(applicationContext)
   }
 
   private fun hideBars() {

@@ -1,6 +1,7 @@
 package com.qwickads.tablet
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -38,11 +39,13 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   private val ads = File(context.filesDir, "ads").apply { mkdirs() }
   private val disk = Executors.newSingleThreadExecutor()
   private val net = Executors.newFixedThreadPool(2)
+  /** Apart from the talk with the panel, so a long download never holds up a change. */
+  private val loads = Executors.newFixedThreadPool(3)
   private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS).build()
   private val api = http.newBuilder().callTimeout(60, TimeUnit.SECONDS).build()
 
   init { current = this }
-  override fun invalidate() { if (current === this) current = null; disk.shutdown(); net.shutdownNow(); super.invalidate() }
+  override fun invalidate() { if (current === this) current = null; disk.shutdown(); net.shutdownNow(); loads.shutdownNow(); super.invalidate() }
 
   override fun getTypedExportedConstants(): Map<String, Any> = mapOf(
     "apiUrl" to BuildConfig.API_URL, "appVersion" to BuildConfig.VERSION_NAME, "androidVersion" to Build.VERSION.RELEASE,
@@ -94,6 +97,12 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
     } catch (e: Exception) { p.reject("OFFLINE", e.message, e) }
   }
 
+  override fun get(url: String, p: Promise) = net.execute {
+    try {
+      api.newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { a -> p.resolve(Arguments.createMap().apply { putDouble("status", a.code.toDouble()); putString("body", a.peekBody(4096).string()) }) }
+    } catch (e: Exception) { p.reject("OFFLINE", e.message, e) }
+  }
+
   /* ---- small files ---- */
   override fun read(name: String, p: Promise) = disk.execute {
     try { p.resolve(AtomicFile(File(files, safe(name))).readFully().toString(Charsets.UTF_8)) } catch (e: IOException) { p.resolve("") }
@@ -109,7 +118,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   override fun videoUri(name: String): String = Uri.fromFile(File(ads, safe(name))).toString()
   override fun removeVideo(name: String, p: Promise) = disk.execute { listOf("", ".part", ".tag").forEach { File(ads, safe(name) + it).delete() }; p.resolve(null) }
 
-  override fun download(url: String, name: String, p: Promise) = net.execute {
+  override fun download(url: String, name: String, p: Promise) = loads.execute {
     val part = File(ads, safe(name) + ".part"); val tag = File(ads, "$name.tag"); var code = "OFFLINE"
     try {
       // Half a video is kept, to carry on later. After three days without progress it goes.
@@ -166,6 +175,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
     putBoolean("overlay", Settings.canDrawOverlays(context))
     putBoolean("battery", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
     putBoolean("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
+    putBoolean("home", Kiosk.isHome(context)); putBoolean("full", Kiosk.full(context))
   })
   override fun askAccess(what: String, p: Promise) {
     val pkg = Uri.parse("package:${context.packageName}")
@@ -174,11 +184,24 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
       "notifications" -> if (Build.VERSION.SDK_INT >= 33) ask(p, Manifest.permission.POST_NOTIFICATIONS) else p.resolve(null)
       "overlay" -> open(p, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
       "battery" -> open(p, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+      "home" -> {
+        Kiosk.offer(context, true)
+        val a = context.currentActivity
+        // Android's own question "use as home app?" must be asked for an answer, or it stays silent.
+        if (Build.VERSION.SDK_INT >= 29 && a != null) try {
+          val r = a.getSystemService(RoleManager::class.java)
+          if (r.isRoleAvailable(RoleManager.ROLE_HOME)) { away(); a.startActivityForResult(r.createRequestRoleIntent(RoleManager.ROLE_HOME), 9); return p.resolve(null) }
+        } catch (e: Exception) { /* use the list instead */ }
+        open(p, Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+      }
       "wifi" -> open(p, Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_SETTINGS))
       else -> p.reject("UNKNOWN", what)
     }
   }
+  /** Someone with the PIN goes to a page of Android: leave them there for up to ten minutes. */
+  private fun away() = AlwaysOn.pausedUntil(context, System.currentTimeMillis() + 600_000)
   private fun open(p: Promise, vararg tries: Intent) {
+    away()
     val from: Context = context.currentActivity ?: context
     for (i in tries) try { from.startActivity(if (from === context) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else i); return p.resolve(null) } catch (e: Exception) { /* some makers leave this page out */ }
     p.reject("UNKNOWN", "This page is missing on this tablet")
@@ -200,10 +223,17 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   }
 
   /* ---- staying on ---- */
-  override fun setAlwaysOn(on: Boolean) = AlwaysOn.enable(context, on)
+  override fun setAlwaysOn(on: Boolean) {
+    val was = AlwaysOn.enabled(context)
+    AlwaysOn.enable(context, on)
+    context.runOnUiQueueThread { if (was && !on) Kiosk.end(context, context.currentActivity) else onScreen() }
+  }
+  private fun onScreen() { if (AlwaysOn.showing) context.currentActivity?.let(Kiosk::apply) }
+  override fun setLocked(on: Boolean) { Kiosk.wanted = on; context.runOnUiQueueThread { onScreen() } }
+  override fun removeLock(p: Promise) { context.runOnUiQueueThread { Kiosk.giveBack(context, context.currentActivity); p.resolve(null) } }
   override fun leaveFor(minutes: Double) {
     AlwaysOn.pausedUntil(context, System.currentTimeMillis() + (minutes * 60_000).toLong())
-    context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.runOnUiQueueThread { Kiosk.open(context, context.currentActivity); context.startActivity(Kiosk.otherHome(context)) }
   }
 
   companion object {

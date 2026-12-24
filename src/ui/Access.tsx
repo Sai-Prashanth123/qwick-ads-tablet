@@ -1,4 +1,4 @@
-import { BatteryCharging, BellRing, Check, type LucideIcon, MapPin, MonitorUp } from "lucide-react-native";
+import { BatteryCharging, BellRing, Check, House, type LucideIcon, MapPin, MonitorUp } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Platform, View } from "react-native";
 import { engine } from "../engine";
@@ -9,6 +9,7 @@ import { Button, C, s, T, useSize } from "./theme";
 const ALL: [keyof Access, LucideIcon, string, string][] = [
   ["location", MapPin, "Location", "Shows the cab on the map in the control panel."],
   ["overlay", MonitorUp, "Open by itself", "Starts the ads when the tablet is switched on. Turn on Qwick Ads in the list that opens."],
+  ["home", House, "Home button", "Leads back to the ads, so passengers cannot leave. Choose Qwick Ads as the home app."],
   ["battery", BatteryCharging, "Keep running", "Stops Android from closing the app to save battery."],
   ["notifications", BellRing, "Notification", "Android shows a small sign that the app is running."],
 ];
@@ -34,7 +35,7 @@ export function AccessList({ access, look }: { access: Access | null; look: () =
 export function AllowAccess() {
   const [access, look] = useAccess(), all = !!access && STEPS.every(([k]) => access[k]);
   return (
-    <Step title={STEPS.length > 1 ? "Allow four things" : "Allow the location"} text={STEPS.length > 1 ? "Android asks for each one. Without them the ads still play, but the tablet may not start by itself or show on the map." : "Without it the ads still play, but the cab does not show on the map."}>
+    <Step title={STEPS.length > 1 ? "Allow five things" : "Allow the location"} text={STEPS.length > 1 ? "Android asks for each one. Without them the ads still play, but passengers can leave them, and the tablet may not start by itself or show on the map." : "Without it the ads still play, but the cab does not show on the map."}>
       <AccessList access={access} look={look} />
       <Button label={all ? "Start the ads" : "Start without the rest"} kind={all ? "primary" : "plain"} onPress={() => { void engine.finishSetup(); }} style={{ marginTop: 18 }} />
     </Step>

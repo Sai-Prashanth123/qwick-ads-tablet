@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, DoorOpen, LayoutDashboard, Play, RefreshCw, Unplug, Wifi } from "lucide-react-native";
+import { CircleAlert, CircleCheck, DoorOpen, LayoutDashboard, LockOpen, Play, RefreshCw, Unplug, Wifi } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { engine, useEngine } from "../engine";
@@ -15,7 +15,7 @@ function ago(at: number, now: number): string {
 const Bar = ({ share }: { share: number }) => <View style={{ height: 4, borderRadius: 2, backgroundColor: C.line, marginTop: 8 }}><View style={{ height: 4, borderRadius: 2, width: `${Math.round(share * 100)}%`, backgroundColor: C.violet }} /></View>;
 
 export function Settings({ onClose, onManage }: { onClose: () => void; onManage: () => void }) {
-  const v = useEngine(), { wide, pad, k, edge } = useSize(), [info, setInfo] = useState<Info | null>(null), [access, look] = useAccess(), [sure, setSure] = useState(false);
+  const v = useEngine(), { wide, pad, k, edge } = useSize(), [info, setInfo] = useState<Info | null>(null), [access, look] = useAccess(), [sure, setSure] = useState(false), [open, setOpen] = useState(false);
   useEffect(() => { const f = () => { Native.info().then(setInfo, () => {}); }; f(); const t = setInterval(f, 3000); return () => clearInterval(t); }, []);
   const ads = v.campaigns.flatMap((c) => c.videos.map((x, i) => ({ key: c.campaignId + x.id, name: c.name, n: i + 1, of: c.videos.length, ...v.videos[x.id] })));
   return (
@@ -58,6 +58,13 @@ export function Settings({ onClose, onManage }: { onClose: () => void; onManage:
             <T color={C.ink2} style={{ paddingBottom: 14 }}>Campaigns, tablets, areas, reports and QR codes, with your own login.</T>
             <Button label="Open the control panel" icon={LayoutDashboard} onPress={onManage} />
           </Panel>
+          {Platform.OS === "android" && access && <Panel title="Passenger lock" end={<T color={access.full ? C.good : access.home ? C.ink2 : C.warn} weight="medium">{access.full ? "Full" : access.home ? "Basic" : "Off"}</T>}>
+            <T color={C.ink2} style={{ paddingBottom: access.full ? 14 : 4 }}>{access.full ? "Android keeps everyone in the ads. Only the PIN opens these settings." : access.home ? "The Home button leads back to the ads, and the ads return from any other app within seconds. The full lock blocks other apps completely. It needs a one-time setup with a computer." : "Allow Home button and Open by itself in the list of permissions, so passengers come back to the ads. The full lock blocks other apps completely. It needs a one-time setup with a computer."}</T>
+            {access.full && (open ? <View style={{ gap: 12 }}>
+              <T color={C.ink2}>Passengers can then leave the ads. To lock the tablet again you need the computer.</T>
+              <View style={{ flexDirection: "row", gap: 12 }}><Button label="Keep it" onPress={() => setOpen(false)} style={s.grow} /><Button label="Remove" kind="danger" onPress={() => { setOpen(false); Native.removeLock().then(look, look); }} style={s.grow} /></View>
+            </View> : <Button label="Remove the full lock" icon={LockOpen} onPress={() => setOpen(true)} />)}
+          </Panel>}
           <Panel title="Leave or disconnect">
             <View style={{ gap: 12, paddingTop: 8 }}>
               <Button label="Wi-Fi settings" icon={Wifi} onPress={() => { Native.askAccess("wifi").catch(() => {}); }} />

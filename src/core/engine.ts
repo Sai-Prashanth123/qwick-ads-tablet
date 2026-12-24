@@ -1,8 +1,9 @@
 import { Ledger } from "./ledger";
 import { Rotation } from "./rotation";
-import type { Ad, Campaign, Device } from "./types";
+import type { Ad, Campaign, Device, Video } from "./types";
 
 const MINUTE = 60_000, RETRY = [30_000, MINUTE, 2 * MINUTE, 5 * MINUTE];
+const TOGETHER = 3;
 /** How long to leave a video alone after each failed try. */
 const AGAIN = [MINUTE, 5 * MINUTE, 30 * MINUTE, 6 * 60 * MINUTE];
 
@@ -14,7 +15,7 @@ export type View = {
   campaigns: Campaign[]; videos: Record<string, VideoState>;
   lastSyncAt: number; syncing: boolean; problem: string | null; waitingPlays: number;
 };
-type Saved = { tabletId: string; key: string; pin: string; setUp: boolean; removed: boolean; version: string; list: Campaign[]; clock: number; lastSyncAt: number };
+type Saved = { tabletId: string; key: string; pin: string; setUp: boolean; removed: boolean; version: string; list: Campaign[]; clock: number; lastSyncAt: number; /** The panel's change mark this list was read with. */ pulse?: string };
 type Fault = { tries: number; until: number; problem: string };
 type Answer = { now?: number; version?: string; playlist?: Campaign[] | null; nextSyncSeconds?: number };
 
@@ -29,7 +30,7 @@ export const PROBLEMS: Record<string, string> = {
 /**
  * Keeps this tablet in step with the panel: sends plays and status, receives the list of ads,
  * downloads each video once and deletes what is no longer wanted. It has no timers of its own.
- * The tablet calls tick() every 30 seconds, also when the screen is off or another app is open.
+ * The tablet calls tick() every 10 seconds, also when the screen is off or another app is open.
  */
 export class Engine {
   private s: Saved = { tabletId: "", key: "", pin: "", setUp: false, removed: false, version: "", list: [], clock: 0, lastSyncAt: 0 };
@@ -38,10 +39,10 @@ export class Engine {
   private have = new Set<string>();
   private faults = new Map<string, Fault>();
   private share = new Map<string, number>();
-  private loading = "";
+  private loading = new Set<string>();
   private loaded = false;
   private syncing: Promise<void> | null = null;
-  private filling: Promise<void> | null = null;
+  private looking = false;
   private nextSyncAt = 0;
   private misses = 0;
   private refused = 0;
@@ -63,7 +64,7 @@ export class Engine {
     for (const v of this.s.list.flatMap((c) => c.videos)) {
       const f = this.faults.get(v.id);
       videos[v.id] = {
-        state: this.loading === v.id ? "downloading" : f ? "failed" : this.have.has(v.id) ? "ready" : "waiting",
+        state: this.loading.has(v.id) ? "downloading" : f ? "failed" : this.have.has(v.id) ? "ready" : "waiting",
         share: this.share.get(v.id) ?? 0, problem: f?.problem ?? null,
       };
     }
@@ -120,7 +121,25 @@ export class Engine {
   tick(): void {
     if (!this.loaded || !this.s.key) return;
     if (this.d.now() >= this.nextSyncAt || this.nextSyncAt - this.d.now() > 60 * MINUTE) void this.sync();
-    void this.fill();
+    else void this.peek();
+    this.fill();
+  }
+  /**
+   * The panel changes one small file whenever ads, areas or tablets change. Looking at it costs almost no data,
+   * so a change arrives within seconds while full syncs stay rare.
+   */
+  private async peek(): Promise<void> {
+    if (this.looking || this.misses) return; // after a failed sync its own retries come first
+    this.looking = true;
+    try {
+      const key = this.s.key, r = await this.d.get(`${this.d.about.apiUrl}/pulse.txt`), mark = r.status === 200 ? r.body.trim() : "";
+      if (!/^[0-9a-f]{16}$/.test(mark) || mark === this.s.pulse) return;
+      await this.syncing; // that one may have asked just before the change
+      await this.sync();
+      if (this.misses || this.s.key !== key) return;
+      this.s.pulse = mark;
+      await this.save();
+    } catch { /* no internet: the next tick looks again */ } finally { this.looking = false; }
   }
   online(): void {
     // Everything that failed for lack of internet may work now.
@@ -129,7 +148,7 @@ export class Engine {
     this.tick();
   }
   sync(): Promise<void> {
-    return (this.syncing ??= this.syncOnce().catch(() => {}).finally(() => { this.syncing = null; this.changed(); void this.fill(); }));
+    return (this.syncing ??= this.syncOnce().catch(() => {}).finally(() => { this.syncing = null; this.changed(); this.fill(); }));
   }
   private async status() {
     const i = await this.d.info(), { model, androidVersion, appVersion } = this.d.about;
@@ -181,29 +200,25 @@ export class Engine {
     for (const id of (await this.d.videos()).map((f) => f.replace(/\.part$/, ""))) if (!want.has(id)) { this.have.delete(id); await this.d.removeVideo(id).catch(() => {}); }
   }
   private missing() {
-    return this.s.list.flatMap((c) => c.videos).find((v) => !this.have.has(v.id) && !((this.faults.get(v.id)?.until ?? 0) > this.d.now()));
+    return this.s.list.flatMap((c) => c.videos).find((v) => !this.have.has(v.id) && !this.loading.has(v.id) && !((this.faults.get(v.id)?.until ?? 0) > this.d.now()));
   }
-  /** Downloads what is missing, one video at a time. */
-  fill(): Promise<void> {
-    return (this.filling ??= this.fillAll().catch(() => {}).finally(() => { this.filling = null; this.loading = ""; this.changed(); }));
+  /** Downloads what is missing, three videos at a time. A slow one does not hold up the others, nor ads that are added meanwhile. */
+  fill(): void {
+    while (this.loading.size < TOGETHER) { const v = this.missing(); if (!v) return; this.loading.add(v.id); this.changed(); void this.fetch(v); }
   }
-  private async fillAll(): Promise<void> {
-    for (let v = this.missing(); v; v = this.missing()) {
-      this.loading = v.id;
-      this.changed();
-      try {
-        await this.d.download(v.url, v.id);
-        this.have.add(v.id);
-        // A video that downloads but will not play keeps its count, so it is not fetched again and again.
-        if (this.faults.get(v.id)?.problem !== PROBLEMS.PLAY) this.faults.delete(v.id);
-        else this.faults.get(v.id)!.until = 0;
-      } catch (e) { this.fault(v.id, PROBLEMS[(e as { code?: string }).code ?? ""] ?? PROBLEMS.HTTP); }
-      this.share.delete(v.id);
-      this.loading = "";
-      this.changed();
-      if (this.faults.get(v.id)?.problem === PROBLEMS.OFFLINE) break;
-    }
-    await this.clean(); // the list may have changed during a long download
+  private async fetch(v: Video): Promise<void> {
+    try {
+      await this.d.download(v.url, v.id);
+      this.have.add(v.id);
+      // A video that downloads but will not play keeps its count, so it is not fetched again and again.
+      if (this.faults.get(v.id)?.problem !== PROBLEMS.PLAY) this.faults.delete(v.id);
+      else this.faults.get(v.id)!.until = 0;
+    } catch (e) { this.fault(v.id, PROBLEMS[(e as { code?: string }).code ?? ""] ?? PROBLEMS.HTTP); }
+    this.share.delete(v.id);
+    this.loading.delete(v.id);
+    this.changed();
+    await this.clean().catch(() => {}); // the list may have changed during a long download
+    if (this.faults.get(v.id)?.problem !== PROBLEMS.OFFLINE) this.fill();
   }
   progress(id: string, share: number): void { this.share.set(id, share); this.changed(); }
   private fault(id: string, problem: string): void {

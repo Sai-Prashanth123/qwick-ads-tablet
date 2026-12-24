@@ -19,6 +19,9 @@ export default function App() {
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined), touched = useRef(0);
   const running = !!v.tabletId && !!v.pin && v.setUp;
   useEffect(() => { if (v.loaded) Native.setAlwaysOn(running); }, [v.loaded, running]);
+  // Whoever has the PIN may leave from the settings. Everyone else stays in the ads.
+  const locked = running && (open === "" || open === "pin");
+  useEffect(() => { if (v.loaded) Native.setLocked(locked); }, [v.loaded, locked]);
   useEffect(() => { const b = BackHandler.addEventListener("hardwareBackPress", () => { setOpen(""); return true; }); return () => b.remove(); }, []);
   useEffect(() => {
     if (!open) return;

@@ -5,7 +5,7 @@ import Native from "./native/NativeQwick";
 export const engine = new Engine({
   about: Native.getConstants(),
   now: Date.now, random: Math.random, uuid: () => Native.uuid(),
-  info: () => Native.info(), post: (u, b, k) => Native.post(u, b, k),
+  info: () => Native.info(), post: (u, b, k) => Native.post(u, b, k), get: (u) => Native.get(u),
   read: (n) => Native.read(n), write: (n, t) => Native.write(n, t),
   videos: () => Native.videos(), download: (u, n) => Native.download(u, n), removeVideo: (n) => Native.removeVideo(n),
 });

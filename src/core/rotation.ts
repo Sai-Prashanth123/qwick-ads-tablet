@@ -21,7 +21,7 @@ export class Rotation {
         if (!canPlay(c, v.id)) continue;
         this.last = c.campaignId;
         this.lastVideo.set(c.campaignId, v.id);
-        return { campaignId: c.campaignId, name: c.name, videoId: v.id, scanUrl: c.scanUrl };
+        return { campaignId: c.campaignId, name: c.name, videoId: v.id, scanUrl: v.scanUrl === undefined ? c.scanUrl : v.scanUrl };
       }
     }
     return null;

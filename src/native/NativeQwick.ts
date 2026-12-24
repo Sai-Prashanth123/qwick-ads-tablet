@@ -6,8 +6,8 @@ export type Info = {
   /** 0 when there is no position yet. */
   lat: number; lng: number; locationAt: number; freeBytes: number;
 };
-export type Access = { location: boolean; overlay: boolean; battery: boolean; notifications: boolean };
-/** tick: every 30 seconds, also in the background. online: the internet is back. progress: name + share downloaded, 0 to 1. */
+export type Access = { location: boolean; overlay: boolean; battery: boolean; notifications: boolean; /** The Home button leads to the ads. */ home: boolean; /** Android itself keeps people in the app. */ full: boolean };
+/** tick: every 10 seconds, also in the background. online: the internet is back. progress: name + share downloaded, 0 to 1. */
 export type Signal = { type: string; name: string; value: number };
 
 export interface Spec extends TurboModule {
@@ -17,6 +17,8 @@ export interface Spec extends TurboModule {
   uuid(): string;
   /** POSTs JSON. Rejects only when no answer came. */
   post(url: string, body: string, key: string): Promise<Reply>;
+  /** Reads a small text from the panel. Rejects only when no answer came. */
+  get(url: string): Promise<Reply>;
   /** Small private files, written as a whole or not at all. An unknown name reads as an empty string. */
   read(name: string): Promise<string>;
   write(name: string, text: string): Promise<void>;
@@ -30,6 +32,10 @@ export interface Spec extends TurboModule {
   askAccess(what: string): Promise<void>;
   /** On: start with the tablet, and come back to the ads by itself. */
   setAlwaysOn(on: boolean): void;
+  /** On while the ads are showing: nobody gets out without the PIN. */
+  setLocked(on: boolean): void;
+  /** Gives up the full lock for good, for example to remove the app. */
+  removeLock(): Promise<void>;
   /** Leaves the app and stays away for this long. */
   leaveFor(minutes: number): void;
 }
