@@ -10,7 +10,7 @@ import Native from "../native/NativeQwick";
 import { Qr } from "./Qr";
 import { C, Logo, s, T, useSize } from "./theme";
 
-/** An ad that stands still this long is skipped. */
+/** An ad that stands still this long makes room for the next one. */
 const STUCK = 12_000;
 /** The next ad is opened this many seconds before the current one ends, so no black gap shows between them. */
 const AHEAD = 2.5;
@@ -49,7 +49,7 @@ export function Player() {
     const t = setInterval(() => {
       if (AppState.currentState !== "active") { moved.current = Date.now(); return; }
       if (!now || !engine.allowed(now.ad)) go(now?.n ?? 0);
-      else if (Date.now() - moved.current > STUCK) once(now, () => { void engine.broken(now.ad); });
+      else if (Date.now() - moved.current > STUCK) once(now, () => { void engine.stalled(now.ad); });
     }, 2000);
     return () => clearInterval(t);
   });
@@ -59,7 +59,7 @@ export function Player() {
     <View style={s.fill}>
       {/* The waiting ad comes first, so it lies behind. The order never changes: moving a video takes its picture away for a moment. */}
       {[next, now, old].map((t) => t && !t.cold && (
-        <Screen key={t.n} ad={t.ad} link={adLink(t.ad, view.tabletId)} on={t === now} onMove={(left) => { if (t !== now) return; moved.current = Date.now(); if (left < AHEAD) prepare(t.n); }}
+        <Screen key={t.n} ad={t.ad} link={adLink(t.ad, view.tabletId)} on={t === now} onMove={(left) => { if (t !== now) return; moved.current = Date.now(); engine.showing(t.ad); if (left < AHEAD) prepare(t.n); }}
           onEnd={() => { if (t === now) once(t, () => { void engine.played(t.ad); }, true); }}
           onError={() => { if (t === now) once(t, () => { void engine.broken(t.ad); }); else setPair((p) => p.next?.n === t.n ? { ...p, next: { n: ++turns, ad: t.ad, cold: true } } : p); }} />
       ))}
@@ -76,6 +76,7 @@ function Screen({ ad, link, on, onMove, onEnd, onError }: { ad: Ad; link: string
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.canvas, opacity: on && !ratio ? 0 : 1 }]}>
       <Video source={{ uri: Native.videoUri(ad.videoId), bufferConfig: BUFFER }} style={{ position: "absolute", left: v.x, top: v.y, width: v.w, height: v.h }} resizeMode={fill ? "cover" : "contain"} viewType={ViewType.TEXTURE}
         paused={!on} controls={false} preventsDisplaySleepDuringVideoPlayback playInBackground={false}
+        disableFocus /* Otherwise a call, or the sound of another app, stops the ads. */
         onLoad={(e) => { const { width: a, height: b } = e.naturalSize; if (a > 0 && b > 0) setRatio(a / b); onMove(e.duration || Infinity); }}
         onProgress={(e) => onMove(e.seekableDuration > 0 ? e.seekableDuration - e.currentTime : Infinity)} onEnd={onEnd} onError={onError} />
       {qr && ratio > 0 && link ? (

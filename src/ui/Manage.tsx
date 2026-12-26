@@ -8,10 +8,10 @@ import { Button, C, s, T, useSize } from "./theme";
 const HOME = Native.getConstants().apiUrl, host = (u: string) => /^https?:\/\/([^/?#]+)/i.exec(u)?.[1]?.toLowerCase() ?? "";
 
 /** The control panel itself, so everything in it works here too and is always up to date. */
-export function Manage({ onClose, back }: { onClose: () => void; back: string }) {
+export function Manage({ onClose, back, locked }: { onClose: () => void; back: string; /** On a tablet in a cab nothing may open a browser or another app. */ locked?: boolean }) {
   const { k, safe } = useSize(), web = useRef<WebView>(null), deep = useRef(false), [state, setState] = useState<"loading" | "ready" | "failed">("loading"), [at, setAt] = useState(HOME), [tries, setTries] = useState(0);
   useEffect(() => { const b = BackHandler.addEventListener("hardwareBackPress", () => { if (deep.current) web.current?.goBack(); else onClose(); return true; }); return () => b.remove(); }, [onClose]);
-  const outside = (u: string) => { Linking.openURL(u).catch(() => {}); };
+  const outside = (u: string) => { if (!locked) Linking.openURL(u).catch(() => {}); };
   const Tool = ({ name, icon: Icon, onPress }: { name: string; icon: typeof RefreshCw; onPress: () => void }) => (
     <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={onPress} style={({ pressed }) => ({ width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: pressed ? C.wash : "transparent" })}><Icon size={20 * k} color={C.ink2} strokeWidth={1.9} /></Pressable>
   );
@@ -22,7 +22,7 @@ export function Manage({ onClose, back }: { onClose: () => void; back: string })
         <Pressable accessibilityRole="button" accessibilityLabel={back} onPress={onClose} style={[s.inline, { gap: 8, height: 48, paddingHorizontal: 10 }]}><ArrowLeft size={20 * k} color={C.ink} strokeWidth={1.9} /><T weight="medium">{back}</T></Pressable>
         <View style={s.grow} />
         <Tool name="Load again" icon={RefreshCw} onPress={() => { setState("loading"); web.current?.reload(); }} />
-        <Tool name="Open in the browser" icon={ExternalLink} onPress={() => outside(at)} />
+        {!locked && <Tool name="Open in the browser" icon={ExternalLink} onPress={() => outside(at)} />}
       </View>
       <View style={s.grow}>
         <WebView key={tries} ref={web} source={{ uri: HOME }} style={{ backgroundColor: C.canvas }} containerStyle={{ marginBottom: safe.bottom }} sharedCookiesEnabled domStorageEnabled javaScriptEnabled setSupportMultipleWindows={false} allowsBackForwardNavigationGestures keyboardDisplayRequiresUserAction={false}

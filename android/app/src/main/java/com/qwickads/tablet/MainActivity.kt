@@ -52,6 +52,7 @@ class MainActivity : ReactActivity() {
     super.onResume()
     if (passing) { passing = false; return }
     AlwaysOn.showing = true
+    Cover.hide()
     AlwaysOn.pausedUntil(this, 0)
     KeepAliveService.start(this)
     // Offered as home screen but not chosen: take the offer back, so the Home button does not keep asking.

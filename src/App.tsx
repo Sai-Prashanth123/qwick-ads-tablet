@@ -12,7 +12,9 @@ import { Settings } from "./ui/Settings";
 import { s } from "./ui/theme";
 
 /** Settings open after holding the top left corner this long, and close when nobody touches them. */
-const HOLD = 2000, IDLE = { pin: 4_000, settings: 3 * 60_000, panel: 30 * 60_000 };
+const HOLD = 2000, IDLE = { pin: 4_000, settings: 60_000, panel: 10 * 60_000 };
+/** Tapping on and on does not keep the PIN pad open either. */
+const PAD = 15_000, AWAY = 2 * 60_000;
 
 export default function App() {
   const v = useEngine(), [open, setOpen] = useState<"" | "pin" | "settings" | "panel">("");
@@ -33,9 +35,16 @@ export default function App() {
     if (!open) return;
     const again = () => { touched.current = Date.now(); };
     again();
+    let opened = Date.now();
     // The time counts only while the screen can be seen: after Home, Android may need a moment to bring it back.
-    const seen = AppState.addEventListener("change", again);
-    const t = setInterval(() => { if (AppState.currentState !== "active" && open === "pin") again(); else if (Date.now() - touched.current >= IDLE[open]) setOpen(""); }, 200);
+    let left = 0;
+    const seen = AppState.addEventListener("change", (now) => {
+      if (now !== "active") { left ||= Date.now(); again(); return; }
+      // Nobody came back from a page of Android by hand: the ads go on, and the settings do not stay open for a passenger.
+      if (left && open !== "pin" && Date.now() - left >= AWAY) setOpen(""); else again();
+      left = 0;
+    });
+    const t = setInterval(() => { if (AppState.currentState !== "active" && open === "pin") { again(); opened = Date.now(); } else if (Date.now() - touched.current >= IDLE[open] || (open === "pin" && Date.now() - opened >= PAD)) setOpen(""); }, 200);
     return () => { clearInterval(t); seen.remove(); };
   }, [open]);
   // A tablet leaves the ads for the panel only while it is in use. A manager's phone stays in it, also the next time.
@@ -45,7 +54,7 @@ export default function App() {
   useEffect(() => { if (!running) setOpen(""); }, [running]);
 
   const screen = !v.loaded || !asked ? null : !v.tabletId ? manage ? <Manage back="Back" onClose={() => manager(false)} /> : <Connect removed={v.removed} onManage={() => manager(true)} /> : !v.pin ? <ChoosePin /> : !v.setUp ? <AllowAccess />
-    : open === "settings" ? <Settings onClose={() => setOpen("")} onManage={() => setOpen("panel")} /> : open === "panel" ? <Manage back="Settings" onClose={() => setOpen("settings")} /> : open === "pin" ? <AskPin pin={v.pin} onRight={() => setOpen("settings")} onCancel={() => setOpen("")} /> : <Player />;
+    : open === "settings" ? <Settings onClose={() => setOpen("")} onManage={() => setOpen("panel")} /> : open === "panel" ? <Manage locked back="Settings" onClose={() => setOpen("settings")} /> : open === "pin" ? <AskPin pin={v.pin} onRight={() => setOpen("settings")} onCancel={() => setOpen("")} /> : <Player />;
   return (
     <SafeAreaProvider><View style={s.fill} onTouchStart={() => { touched.current = Date.now(); }}>
       <StatusBar hidden={running && open !== "panel"} barStyle="light-content" />

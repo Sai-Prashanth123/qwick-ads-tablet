@@ -53,6 +53,8 @@ For an update raise `versionCode` and `versionName` in `android/app/build.gradle
 
 ## Passenger lock
 
-- **Basic**, on every Android tablet: allow *Open by itself* and *Home button* during setup. Passengers who try to leave get the PIN pad.
-- **Full**, once per tablet with a computer: `tools/Lock-Tablet.bat` makes the app the tablet's device owner (`adb shell dpm set-device-owner com.qwickads.tablet/.OwnerReceiver`). Android then blocks Home, Recents, the bars, the lock screen and all other apps, also after a restart. The tablet must have no accounts when you do this. The PIN opens the settings, and *Remove the full lock* there gives the role back. While the lock is on, the app cannot be removed from the tablet.
+- **Full**, for every tablet in a cab, once with a computer: `tools/Lock-Tablet.bat` installs the APK next to it, makes the app the tablet's device owner and gives it its permissions. Android then blocks Home, Recents, notifications, quick settings, the lock screen and all other apps, also after a restart, a crash or an app update. The tablet must have no accounts when you do this. The lock stays on in the app's settings too; only *Leave the ads* and *Remove the full lock* open it. On large screens the tablet's own home screen is hidden meanwhile, because its bar opens a list of apps over the ads.
+- **Basic**, without a computer: allow *Open by itself* and *Home button* during setup. Other apps are covered and the ads come back. Android 12 and newer do not let an ordinary app close the notification panel, so a passenger can still pull it down.
+- The PIN pad closes after 4 seconds without a tap and after 15 seconds in any case. On a charger the screen comes back on after the power button.
+- Not used on purpose: an accessibility service (Google Play Protect blocks such downloaded apps in India) and setup by QR code (often blocked for apps outside Google's list).
 - **iPad:** apps may not lock an iPad. Switch on Guided Access by hand: Settings, Accessibility, Guided Access.

@@ -20,11 +20,13 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -59,7 +61,15 @@ class KeepAliveService : Service() {
     }
   }
   private val screen = object : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { main.postDelayed({ AlwaysOn.show(this@KeepAliveService) }, 1500) }
+    override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_SCREEN_OFF) main.postDelayed(wake, 1500) else main.postDelayed({ AlwaysOn.show(this@KeepAliveService) }, 1500) }
+  }
+  /** A passenger pressed the power button. On a charger the cab is in use, so the screen comes back on. Without power it stays off and saves the battery. */
+  private val wake = Runnable {
+    val c = this@KeepAliveService
+    if (AlwaysOn.awake(c) || !AlwaysOn.guarding(c)) return@Runnable
+    if ((registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) == 0) return@Runnable
+    try { @Suppress("DEPRECATION") getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "qwick:wake").acquire(3000) }
+    catch (e: Exception) { Log.w(AlwaysOn.TAG, "Could not switch the screen on", e) }
   }
   private val internet = object : ConnectivityManager.NetworkCallback() {
     override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) {
@@ -86,7 +96,7 @@ class KeepAliveService : Service() {
   override fun onCreate() {
     super.onCreate()
     foreground()
-    ContextCompat.registerReceiver(this, screen, IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_POWER_CONNECTED) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(this, screen, IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_POWER_CONNECTED) }, ContextCompat.RECEIVER_NOT_EXPORTED)
     getSystemService(ConnectivityManager::class.java).registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), internet)
     main.post(tick)
   }
@@ -149,11 +159,11 @@ class KeepAliveService : Service() {
     QwickModule.signal("place")
   }
 
-  /** Passengers get no time outside the ads. Someone in the settings, or a tablet that was put to sleep, gets a minute and a half. */
+  /** Nobody gets time outside the ads, unless the PIN opened the way. A tablet that was put to sleep gets a minute and a half. */
   private fun comeBack() {
     if (AlwaysOn.onTop || AlwaysOn.paused(this)) { awaySince = 0; return }
     if (awaySince == 0L) awaySince = SystemClock.elapsedRealtime()
-    else if (SystemClock.elapsedRealtime() - awaySince >= (if (Kiosk.wanted && AlwaysOn.awake(this)) 5_000 else 90_000)) AlwaysOn.show(this)
+    else if (SystemClock.elapsedRealtime() - awaySince >= (if (AlwaysOn.guarding(this) && AlwaysOn.awake(this)) 5_000 else 90_000)) AlwaysOn.show(this)
   }
 
   companion object {

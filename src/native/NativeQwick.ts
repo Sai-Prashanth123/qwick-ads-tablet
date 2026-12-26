@@ -30,7 +30,8 @@ export interface Spec extends TurboModule {
   videos(): Promise<Array<string>>;
   videoUri(name: string): string;
   /** Downloads a video, carrying on where it stopped. Rejects with a code: OFFLINE, NOT_VIDEO, NO_SPACE, HTTP. */
-  download(url: string, name: string): Promise<void>;
+  /** Gives the size of the file in bytes. */
+  download(url: string, name: string): Promise<number>;
   removeVideo(name: string): Promise<void>;
   access(): Promise<Access>;
   askAccess(what: string): Promise<void>;

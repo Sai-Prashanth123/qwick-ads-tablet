@@ -68,13 +68,13 @@ const mark = (n: number) => String(n).padStart(16, "0");
 test("a change in the panel arrives with the next look, without extra syncs", async () => {
   const x = world(); x.w.pulse = mark(1); x.w.list = [camp("a", ["v1"])];
   const e = await x.open(); await e.pair("cab-1", "GOOD2345"); await settle();
-  await later(x, e, 10_000);
+  await later(x, e, 10_000); await later(x, e, 10_000); // the first tells the panel that the ad arrived
   const n = x.w.sent.length;
   for (let i = 0; i < 12; i++) await later(x, e, 10_000); // two quiet minutes
   expect(x.w.sent).toHaveLength(n); expect(x.w.looks).toBeGreaterThan(10);
   x.w.list = [camp("a", ["v1", "v2"])]; x.w.pulse = mark(2);
   await later(x, e, 10_000);
-  expect(x.w.sent).toHaveLength(n + 1); expect(e.view.videos.v2.state).toBe("ready");
+  expect(x.w.sent).toHaveLength(n + 2); /* one for the list, one to say that the ad arrived */ expect(e.view.videos.v2.state).toBe("ready");
   x.w.list = []; x.w.pulse = mark(3); await later(x, e, 10_000);
   expect(e.view.campaigns).toEqual([]); expect(x.w.videos.size).toBe(0);
   const again = await x.open(), m = x.w.sent.length; // the mark is remembered over a restart: one sync at the start, not two
@@ -215,6 +215,23 @@ test("a video that will not play is fetched again a few times, not for ever", as
   expect(bad).toBeLessThanOrEqual(4);
   expect(x.w.downloads.filter((d) => d === "v1").length).toBeLessThanOrEqual(4);
   expect(x.e.next()!.videoId).toBe("v2");
+});
+
+test("ads that stand still during a call are kept, however long it takes", async () => {
+  const x = await paired([camp("a", ["v1", "v2"])]);
+  await x.e.played(x.e.next()!);
+  for (let i = 0; i < 200; i++) { await x.e.stalled(x.e.next()!); await later(x, x.e, 12_000); } // forty minutes
+  expect(x.w.downloads).toHaveLength(2);
+  expect(x.e.next()).not.toBeNull();
+  expect(Object.values(x.e.view.videos).map((v) => v.state)).toEqual(["ready", "ready"]);
+});
+
+test("an ad that always stands still while others play is replaced", async () => {
+  const x = await paired([camp("a", ["v1"]), camp("b", ["v2"])]);
+  let bad = 0;
+  for (let i = 0; i < 300; i++) { const ad = x.e.next(); if (ad?.videoId === "v1") { bad++; await x.e.stalled(ad); } else if (ad) await x.e.played(ad); await later(x, x.e, 12_000); }
+  expect(x.w.downloads.filter((d) => d === "v1").length).toBeGreaterThan(1);
+  expect(bad).toBeLessThanOrEqual(12);
 });
 
 test("downloads carry on when the internet is back", async () => {

@@ -203,8 +203,9 @@ static BOOL safe(NSString *n) { return [n rangeOfString:@"^[A-Za-z0-9_-]{1,64}$"
     if (had > 0) { [r setValue:[NSString stringWithFormat:@"bytes=%llu-", had] forHTTPHeaderField:@"Range"]; [r setValue:tag forHTTPHeaderField:@"If-Range"]; }
     QwickDownload *d = [QwickDownload new];
     d.name = name; d.done = (long long)had; d.size = -1; d.code = @"OFFLINE";
+    __weak QwickDownload *own = d;
     d.end = ^(NSString *code, NSString *problem) {
-      if (!code) return resolve(nil);
+      if (!code) return resolve(@((double)own.done));
       NSLog(@"Qwick: download of %@: %@ %@", name, code, problem);
       reject(code, problem, nil);
     };

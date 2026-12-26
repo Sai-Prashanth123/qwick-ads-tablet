@@ -157,7 +157,7 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
       if (!isVideo(part)) { code = "NOT_VIDEO"; part.delete(); tag.delete(); throw IOException("No video inside") }
       if (!part.renameTo(File(ads, name))) { code = "NO_SPACE"; throw IOException("Could not store it") }
       tag.delete()
-      p.resolve(null)
+      p.resolve(File(ads, name).length().toDouble())
     } catch (e: Exception) {
       if (e is IllegalArgumentException) code = "NOT_VIDEO" // not a usable address
       Log.w(AlwaysOn.TAG, "Download of $name: $code ${e.message}")
@@ -174,10 +174,10 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
   override fun access(p: Promise) = p.resolve(Arguments.createMap().apply {
     putBoolean("location", KeepAliveService.exact(context) && KeepAliveService.switchedOn(context))
     putString("locationState", KeepAliveService.state(context))
-    putBoolean("overlay", Settings.canDrawOverlays(context))
+    putBoolean("overlay", Settings.canDrawOverlays(context) || Kiosk.full(context))
     putBoolean("battery", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
     putBoolean("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
-    putBoolean("home", Kiosk.isHome(context)); putBoolean("full", Kiosk.full(context))
+    putBoolean("home", Kiosk.isHome(context) || Kiosk.full(context)); putBoolean("full", Kiosk.full(context))
   })
   override fun askAccess(what: String, p: Promise) {
     val pkg = Uri.parse("package:${context.packageName}")
@@ -200,12 +200,12 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
       else -> p.reject("UNKNOWN", what)
     }
   }
-  /** Someone with the PIN goes to a page of Android: leave them there for up to ten minutes. */
-  private fun away() = AlwaysOn.pausedUntil(context, System.currentTimeMillis() + 600_000)
+  /** Someone with the PIN goes to a page of Android: leave them there for up to three minutes, or ten during the first setup. */
+  private fun away() = AlwaysOn.pausedUntil(context, System.currentTimeMillis() + if (AlwaysOn.enabled(context)) 180_000 else 600_000)
   private fun open(p: Promise, vararg tries: Intent) {
     away()
     val from: Context = context.currentActivity ?: context
-    for (i in tries) try { from.startActivity(if (from === context) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else i); return p.resolve(null) } catch (e: Exception) { /* some makers leave this page out */ }
+    for (i in tries) try { Kiosk.allow(context, i); from.startActivity(if (from === context) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else i); return p.resolve(null) } catch (e: Exception) { /* some makers leave this page out */ }
     p.reject("UNKNOWN", "This page is missing on this tablet")
   }
   private fun ask(p: Promise, vararg names: String) {
@@ -214,9 +214,11 @@ class QwickModule(private val context: ReactApplicationContext) : NativeQwickSpe
     val prefs = context.getSharedPreferences("asked", Context.MODE_PRIVATE)
     // After "Don't allow" twice Android shows nothing any more: open the app's own page instead.
     if (prefs.getBoolean(names[0], false) && names.none { act.shouldShowRequestPermissionRationale(it) }) return open(p, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    away()
     context.runOnUiQueueThread {
       a.requestPermissions(arrayOf(*names), 7, PermissionListener { _, _, _ ->
         prefs.edit().putBoolean(names[0], true).apply()
+        AlwaysOn.pausedUntil(context, 0)
         KeepAliveService.start(context)
         p.resolve(null)
         true
